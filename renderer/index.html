@@ -1,0 +1,536 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>网易云歌单工作台</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div id="app">
+      <aside class="sidebar">
+        <div class="brand">
+          <div class="brand-logo" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M9 18V5l12-2v13" />
+              <circle cx="6" cy="18" r="3" />
+              <circle cx="18" cy="16" r="3" />
+            </svg>
+          </div>
+          <div>
+            <div class="brand-name">歌单工作台</div>
+            <div class="brand-sub">网易云歌单解析 · 重构</div>
+          </div>
+        </div>
+        <nav class="nav" id="nav">
+          <button class="nav-item active" data-tab="overview"><span class="nav-ico">◎</span>概览</button>
+          <button class="nav-item" data-tab="refactor"><span class="nav-ico">✂</span>解析与重构</button>
+          <button class="nav-item" data-tab="classify"><span class="nav-ico">◈</span>曲风标签筛选</button>
+          <button class="nav-item" data-tab="picker"><span class="nav-ico">☑</span>歌单筛选器</button>
+          <button class="nav-item" data-tab="sequence"><span class="nav-ico">⇄</span>智能衔接</button>
+          <button class="nav-item" data-tab="style"><span class="nav-ico">▤</span>风格分组报告</button>
+          <button class="nav-item" data-tab="api"><span class="nav-ico">⚙</span>接口工具</button>
+        </nav>
+        <div class="sidebar-foot">
+          <div class="foot-note">所有数据只在本机处理</div>
+          <div class="foot-ver" id="app-version">v1.2.0</div>
+        </div>
+      </aside>
+
+      <div class="main">
+        <header class="topbar">
+          <div class="topbar-title" id="page-title">概览</div>
+          <div class="account" id="account">
+            <button class="btn btn-primary btn-sm" id="btn-login">扫码登录</button>
+          </div>
+        </header>
+
+        <main class="content">
+          <!-- 概览 -->
+          <section class="tab-panel active" data-panel="overview">
+            <div class="hero">
+              <h1>把一整座曲库，整理成你想要的歌单</h1>
+              <p>解析网易云歌单 → 按语种 / 年代 / 曲风重新分组 → 筛选、衔接排序后一键写回新歌单。全部在本机完成，登录凭证只保存在你的电脑上。</p>
+              <div class="hero-actions">
+                <button class="btn btn-primary" data-goto="refactor">开始解析歌单</button>
+                <button class="btn" data-goto="classify">按曲风标签筛选</button>
+                <button class="btn" data-goto="sequence">智能衔接排序</button>
+              </div>
+            </div>
+            <div class="feature-grid">
+              <div class="card feature-card">
+                <div class="feature-ico f1">✂</div>
+                <h3>解析与重构</h3>
+                <p>读取公开歌单或「我喜欢的音乐」，标注语种、年代、可播放状态与重复项，输出可核对的重构方案与 CSV / Markdown 报告。</p>
+              </div>
+              <div class="card feature-card">
+                <div class="feature-ico f2">◈</div>
+                <h3>曲风标签筛选</h3>
+                <p>按曲风、标签、语种、BPM、年份、氛围筛选与排序，支持排除歌手，复制结果、导出 CSV，或直接新建歌单。</p>
+              </div>
+              <div class="card feature-card">
+                <div class="feature-ico f3">☑</div>
+                <h3>歌单筛选器</h3>
+                <p>手动勾选想留下的歌、按歌手整批屏蔽，输入名称即可在网易云里创建新歌单（只新建、不动原歌单）。</p>
+              </div>
+              <div class="card feature-card">
+                <div class="feature-ico f5">⇄</div>
+                <h3>智能衔接</h3>
+                <p>综合 BPM、曲风、标签情绪、语种与年代，为歌单求解「上一首自然流向下一首」的顺序，逐处打分并给出过渡建议。</p>
+              </div>
+              <div class="card feature-card">
+                <div class="feature-ico f4">▤</div>
+                <h3>风格分组报告</h3>
+                <p>把自建歌单（含我喜欢的音乐）合并去重，按曲风生成 HTML / Markdown 核对报告，方便先审阅再决定怎么写回。</p>
+              </div>
+              <div class="card feature-card">
+                <div class="feature-ico f6">⚙</div>
+                <h3>接口工具</h3>
+                <p>把应用内置的本地接口做成顺手的工具箱：搜歌、查歌曲详情与歌词、歌手热门、排行榜，结果可加入候选篮一键建歌单。</p>
+              </div>
+            </div>
+            <div class="card tips-card">
+              <h3>使用提示</h3>
+              <ul>
+                <li>私有歌单和「我喜欢的音乐」需要先扫码登录；公开歌单可直接粘贴链接或 ID 使用。</li>
+                <li>所有写回操作都只会<strong>新建</strong>歌单并追加歌曲，不会修改或删除你的原歌单。</li>
+                <li>导出文件默认保存在「文档 / NeteasePlaylistStudio」目录，可在各页面底部直接打开。</li>
+              </ul>
+            </div>
+          </section>
+
+          <!-- 解析与重构 -->
+          <section class="tab-panel" data-panel="refactor">
+            <div class="card">
+              <div class="card-head">
+                <h2>解析与重构</h2>
+                <span class="muted">语种 · 年代 · 去重</span>
+              </div>
+              <div class="form-grid">
+                <div class="field col-span-2">
+                  <label for="refactor-source">歌单来源</label>
+                  <div class="input-group">
+                    <input id="refactor-source" type="text" placeholder="粘贴歌单链接 / 歌单 ID，或点右侧按钮" autocomplete="off" />
+                    <button class="btn btn-ghost" id="refactor-liked" type="button">我喜欢的音乐</button>
+                    <select id="refactor-myplaylists" class="select-inline" title="从我的歌单选择">
+                      <option value="">从我的歌单选择…</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="field">
+                  <label for="refactor-mode">分组方式</label>
+                  <select id="refactor-mode">
+                    <option value="lang-era">语种 × 年代（推荐）</option>
+                    <option value="lang">仅按语种</option>
+                    <option value="era">仅按年代</option>
+                    <option value="dedupe">仅去重，不分组</option>
+                    <option value="none">不分组，全部保留</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="refactor-sort">组内排序</label>
+                  <select id="refactor-sort">
+                    <option value="original">保持原顺序</option>
+                    <option value="pop">按热度</option>
+                    <option value="year">按发行年份</option>
+                    <option value="duration">按时长</option>
+                  </select>
+                </div>
+                <div class="field col-span-2">
+                  <label class="check"><input type="checkbox" id="refactor-keep" /> 保留无版权 / 已下架歌曲</label>
+                  <label class="check"><input type="checkbox" id="refactor-noalbum" /> 不补查专辑发行时间（更快，但年代可能缺失）</label>
+                </div>
+              </div>
+              <div class="actions">
+                <button class="btn btn-primary" id="refactor-run">生成重构方案</button>
+                <span class="hint" id="refactor-hint"></span>
+              </div>
+            </div>
+
+            <div class="card hidden" id="refactor-log-card">
+              <div class="card-head"><h2>运行日志</h2></div>
+              <pre class="log" id="refactor-log"></pre>
+            </div>
+
+            <div id="refactor-result" class="hidden">
+              <div class="stat-grid" id="refactor-stats"></div>
+              <div class="card">
+                <div class="card-head">
+                  <h2 id="refactor-result-title">重构方案</h2>
+                  <div class="btn-row">
+                    <button class="btn btn-sm" id="refactor-open-dir">打开输出文件夹</button>
+                  </div>
+                </div>
+                <p class="muted small" id="refactor-result-meta"></p>
+                <div id="refactor-buckets" class="buckets"></div>
+              </div>
+            </div>
+          </section>
+
+          <!-- 曲风标签筛选 -->
+          <section class="tab-panel" data-panel="classify">
+            <div class="card">
+              <div class="card-head">
+                <h2>曲风标签筛选</h2>
+                <span class="muted">曲风 · 标签 · 语种 · BPM · 年份 · 氛围 · 排除歌手</span>
+              </div>
+              <div class="form-grid">
+                <div class="field col-span-2">
+                  <label for="classify-source">歌单来源</label>
+                  <div class="input-group">
+                    <input id="classify-source" type="text" placeholder="粘贴歌单链接 / 歌单 ID，或点右侧按钮" autocomplete="off" />
+                    <button class="btn btn-ghost" id="classify-liked" type="button">我喜欢的音乐</button>
+                    <select id="classify-myplaylists" class="select-inline" title="从我的歌单选择">
+                      <option value="">从我的歌单选择…</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+              <div class="actions">
+                <button class="btn btn-primary" id="classify-run">加载并分析</button>
+                <span class="hint" id="classify-hint"></span>
+                <div class="progress hidden" id="classify-progress"><div class="progress-bar" id="classify-progress-bar"></div></div>
+              </div>
+            </div>
+
+            <div id="classify-result" class="hidden">
+              <div class="card">
+                <div class="filter-bar">
+                  <input type="text" id="cf-keyword" placeholder="搜索歌名 / 歌手" />
+                  <select id="cf-genre"><option value="">全部曲风</option></select>
+                  <select id="cf-lang"><option value="">全部语种</option></select>
+                  <select id="cf-tag"><option value="">全部标签</option></select>
+                  <select id="cf-mood">
+                    <option value="">全部氛围</option>
+                    <option value="热烈">热烈（高能 · 明亮）</option>
+                    <option value="力量">力量（高能 · 低沉）</option>
+                    <option value="治愈">治愈（舒缓 · 明亮）</option>
+                    <option value="静谧">静谧（舒缓 · 低沉）</option>
+                  </select>
+                  <button class="btn btn-sm" id="cf-reset">重置</button>
+                </div>
+                <div class="filter-bar">
+                  <div class="bpm-range">
+                    <span>BPM</span>
+                    <input type="number" id="cf-bpm-min" min="0" max="300" placeholder="最低" />
+                    <span>–</span>
+                    <input type="number" id="cf-bpm-max" min="0" max="300" placeholder="最高" />
+                  </div>
+                  <div class="bpm-range">
+                    <span>年份</span>
+                    <input type="number" id="cf-year-min" min="1900" max="2100" placeholder="起" />
+                    <span>–</span>
+                    <input type="number" id="cf-year-max" min="1900" max="2100" placeholder="止" />
+                  </div>
+                  <div class="block-input">
+                    <input type="text" id="cf-block-input" placeholder="排除某位歌手，回车生效" />
+                    <button class="btn btn-sm" id="cf-block-add">排除</button>
+                  </div>
+                  <select id="cf-sort" title="排序方式">
+                    <option value="">排序：原顺序</option>
+                    <option value="bpm-asc">按 BPM 从慢到快</option>
+                    <option value="bpm-desc">按 BPM 从快到慢</option>
+                    <option value="energy-asc">按能量从低到高</option>
+                    <option value="energy-desc">按能量从高到低</option>
+                    <option value="year-desc">按年份从新到旧</option>
+                    <option value="year-asc">按年份从旧到新</option>
+                    <option value="duration-asc">按时长从短到长</option>
+                  </select>
+                </div>
+                <div class="chips" id="cf-blocked-chips"></div>
+                <div class="toolbar">
+                  <span class="muted" id="cf-count"></span>
+                  <div class="btn-row">
+                    <button class="btn btn-sm" id="cf-copy">复制筛选结果</button>
+                    <button class="btn btn-sm" id="cf-export">导出 CSV</button>
+                    <button class="btn btn-sm btn-primary" id="cf-create">用筛选结果新建歌单</button>
+                  </div>
+                </div>
+                <div class="table-wrap">
+                  <table class="table" id="cf-table">
+                    <thead>
+                      <tr>
+                        <th style="width: 46px">#</th>
+                        <th>歌名</th>
+                        <th>歌手</th>
+                        <th style="width: 56px">年份</th>
+                        <th style="width: 150px">曲风</th>
+                        <th style="width: 210px">推荐标签</th>
+                        <th style="width: 70px">语种</th>
+                        <th style="width: 64px">BPM</th>
+                        <th style="width: 64px">氛围</th>
+                      </tr>
+                    </thead>
+                    <tbody id="cf-tbody"></tbody>
+                  </table>
+                </div>
+                <div class="table-more hidden" id="cf-more"><button class="btn btn-sm" id="cf-more-btn">显示更多</button><span class="muted small" id="cf-more-info"></span></div>
+              </div>
+            </div>
+          </section>
+
+          <!-- 歌单筛选器 -->
+          <section class="tab-panel" data-panel="picker">
+            <div class="card">
+              <div class="card-head">
+                <h2>歌单筛选器</h2>
+                <span class="muted">手动勾选 · 屏蔽歌手 · 新建歌单</span>
+              </div>
+              <div class="form-grid">
+                <div class="field col-span-2">
+                  <label for="picker-source">歌单来源</label>
+                  <div class="input-group">
+                    <input id="picker-source" type="text" placeholder="粘贴歌单链接 / 歌单 ID，或点右侧按钮" autocomplete="off" />
+                    <button class="btn btn-ghost" id="picker-liked" type="button">我喜欢的音乐</button>
+                    <select id="picker-myplaylists" class="select-inline" title="从我的歌单选择">
+                      <option value="">从我的歌单选择…</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+              <div class="actions">
+                <button class="btn btn-primary" id="picker-load">加载曲目</button>
+                <span class="hint" id="picker-hint"></span>
+              </div>
+            </div>
+
+            <div id="picker-result" class="hidden">
+              <div class="card">
+                <div class="filter-bar">
+                  <input type="text" id="pk-keyword" placeholder="搜索歌名 / 歌手 / 专辑" />
+                  <div class="block-input">
+                    <input type="text" id="pk-block-input" placeholder="输入歌手名后回车屏蔽" />
+                    <button class="btn btn-sm" id="pk-block-add">屏蔽</button>
+                  </div>
+                  <button class="btn btn-sm" id="pk-check-all">全选</button>
+                  <button class="btn btn-sm" id="pk-check-invert">反选</button>
+                  <button class="btn btn-sm" id="pk-check-none">清空勾选</button>
+                </div>
+                <div class="chips" id="pk-blocked-chips"></div>
+                <div class="toolbar">
+                  <span class="muted" id="pk-count"></span>
+                  <div class="btn-row">
+                    <input type="text" id="pk-new-name" placeholder="新歌单名称，例如：夜间循环" maxlength="40" />
+                    <button class="btn btn-sm btn-primary" id="pk-create">创建新歌单</button>
+                  </div>
+                </div>
+                <div class="table-wrap tall">
+                  <table class="table" id="pk-table">
+                    <thead>
+                      <tr>
+                        <th style="width: 42px"></th>
+                        <th style="width: 46px">#</th>
+                        <th>歌名</th>
+                        <th>歌手</th>
+                        <th>专辑</th>
+                        <th style="width: 64px">时长</th>
+                      </tr>
+                    </thead>
+                    <tbody id="pk-tbody"></tbody>
+                  </table>
+                </div>
+                <div class="table-more hidden" id="pk-more"><button class="btn btn-sm" id="pk-more-btn">显示更多</button><span class="muted small" id="pk-more-info"></span></div>
+              </div>
+            </div>
+          </section>
+
+          <!-- 风格分组报告 -->
+          <section class="tab-panel" data-panel="style">
+            <div class="card">
+              <div class="card-head">
+                <h2>风格分组报告</h2>
+                <span class="muted">只读 · 不修改账号</span>
+              </div>
+              <p class="muted small" style="margin: 0 0 14px">
+                把「我喜欢的音乐」和全部自建歌单合并去重，按曲风（流行·抒情 / 流行·动感 / 摇滚 / 民谣 / R&amp;B / 电子 / 说唱 …）生成 HTML 与 Markdown 核对报告。不会在你的网易云里创建任何歌单。
+              </p>
+              <div class="actions">
+                <button class="btn btn-primary" id="style-run">生成风格分组报告</button>
+                <span class="hint" id="style-hint"></span>
+              </div>
+            </div>
+
+            <div class="card hidden" id="style-log-card">
+              <div class="card-head"><h2>运行日志</h2></div>
+              <pre class="log" id="style-log"></pre>
+            </div>
+
+            <div id="style-result" class="hidden">
+              <div class="stat-grid" id="style-stats"></div>
+              <div class="card">
+                <div class="card-head">
+                  <h2>曲风分布</h2>
+                  <div class="btn-row">
+                    <button class="btn btn-sm" id="style-open-html">打开 HTML 报告</button>
+                    <button class="btn btn-sm" id="style-open-dir">打开输出文件夹</button>
+                  </div>
+                </div>
+                <div id="style-bars" class="bars"></div>
+              </div>
+            </div>
+          </section>
+
+          <!-- 智能衔接 -->
+          <section class="tab-panel" data-panel="sequence">
+            <div class="card">
+              <div class="card-head">
+                <h2>智能衔接</h2>
+                <span class="muted">BPM · 曲风 · 情绪 · 年代 · 自然过渡</span>
+              </div>
+              <p class="muted small" style="margin: 0 0 14px">
+                把歌单重排成「上一首自然流向下一首」的顺序：综合 BPM（支持半速 / 倍速对拍）、曲风、百科标签估算的能量与情绪、语种和年代，为每处衔接打分并给出过渡建议。只读分析，不会改动你的歌单。
+              </p>
+              <div class="form-grid">
+                <div class="field col-span-2">
+                  <label for="seq-source">歌单来源</label>
+                  <div class="input-group">
+                    <input id="seq-source" type="text" placeholder="粘贴歌单链接 / 歌单 ID，或点右侧按钮" autocomplete="off" />
+                    <button class="btn btn-ghost" id="seq-liked" type="button">我喜欢的音乐</button>
+                    <select id="seq-myplaylists" class="select-inline" title="从我的歌单选择">
+                      <option value="">从我的歌单选择…</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="field">
+                  <label for="seq-mode">衔接风格</label>
+                  <select id="seq-mode">
+                    <option value="smooth">平缓衔接（推荐）· 相邻听感最接近</option>
+                    <option value="build">渐进升温 · 由安静到热烈</option>
+                    <option value="wind">逐步降温 · 由热烈到安静</option>
+                    <option value="wave">波浪律动 · 每 8 首一个起伏</option>
+                    <option value="loop">循环衔接 · 首尾也能自然相接</option>
+                    <option value="bpm-up">BPM 递增 · 从慢到快</option>
+                    <option value="bpm-down">BPM 递减 · 从快到慢</option>
+                    <option value="genre">同曲风串联 · 一个曲风接着一个曲风</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label>说明</label>
+                  <span class="hint" style="line-height: 38px">歌单较大时，分析 BPM / 曲风 / 情绪约需 1–2 分钟</span>
+                </div>
+              </div>
+              <div class="actions">
+                <button class="btn btn-primary" id="seq-run">生成衔接方案</button>
+                <span class="hint" id="seq-hint"></span>
+                <div class="progress hidden" id="seq-progress"><div class="progress-bar" id="seq-progress-bar"></div></div>
+              </div>
+            </div>
+
+            <div class="card hidden" id="seq-log-card">
+              <div class="card-head"><h2>运行日志</h2></div>
+              <pre class="log" id="seq-log"></pre>
+            </div>
+
+            <div id="seq-result" class="hidden">
+              <div class="stat-grid" id="seq-stats"></div>
+              <div class="card">
+                <div class="card-head">
+                  <h2 id="seq-result-title">衔接方案</h2>
+                  <div class="btn-row">
+                    <button class="btn btn-sm" id="seq-copy">复制顺序</button>
+                    <button class="btn btn-sm" id="seq-open-report">打开报告</button>
+                    <button class="btn btn-sm" id="seq-open-dir">打开输出文件夹</button>
+                    <button class="btn btn-sm btn-primary" id="seq-create">按此顺序新建歌单</button>
+                  </div>
+                </div>
+                <p class="muted small" id="seq-result-meta"></p>
+                <div class="arc-wrap">
+                  <span class="muted small">能量曲线</span>
+                  <div class="arc" id="seq-arc"></div>
+                </div>
+                <div class="seq-list" id="seq-list"></div>
+              </div>
+            </div>
+          </section>
+
+          <!-- 接口工具 -->
+          <section class="tab-panel" data-panel="api">
+            <div class="card">
+              <div class="card-head">
+                <h2>内置接口服务</h2>
+                <div class="btn-row">
+                  <button class="btn btn-sm" id="api-status-refresh">重新检测</button>
+                </div>
+              </div>
+              <div class="api-status" id="api-status">正在检测内置接口…</div>
+              <div class="api-caps" id="api-caps"></div>
+            </div>
+
+            <div class="api-grid">
+              <div class="card">
+                <div class="card-head"><h2>搜索歌曲</h2><span class="muted small">/cloudsearch</span></div>
+                <div class="input-group">
+                  <input type="text" id="api-search-input" placeholder="输入歌名 / 歌手 / 关键词" autocomplete="off" />
+                  <button class="btn btn-primary" id="api-search-btn">搜索</button>
+                </div>
+                <div id="api-search-result" class="api-result"><p class="api-empty">输入关键词开始搜索，结果可加入下方候选篮。</p></div>
+              </div>
+
+              <div class="card">
+                <div class="card-head"><h2>歌曲详情与歌词</h2><span class="muted small">/song/detail · /wiki/summary · /lyric</span></div>
+                <div class="input-group">
+                  <input type="number" id="api-song-input" placeholder="歌曲 ID，例如 186016" />
+                  <button class="btn btn-primary" id="api-song-btn">查询</button>
+                </div>
+                <div id="api-song-result" class="api-result"><p class="api-empty">输入歌曲 ID 查看基础信息、百科标签、能量氛围估算与歌词。</p></div>
+              </div>
+
+              <div class="card">
+                <div class="card-head"><h2>歌手热门歌曲</h2><span class="muted small">/search · /artists</span></div>
+                <div class="input-group">
+                  <input type="text" id="api-artist-input" placeholder="歌手名，例如 周杰伦" autocomplete="off" />
+                  <button class="btn btn-primary" id="api-artist-btn">查询</button>
+                </div>
+                <div id="api-artist-result" class="api-result"><p class="api-empty">输入歌手名查看其热门歌曲。</p></div>
+              </div>
+
+              <div class="card">
+                <div class="card-head"><h2>排行榜</h2><span class="muted small">/toplist · /playlist/detail</span></div>
+                <div class="input-group">
+                  <select id="api-chart-select"><option value="">加载中…</option></select>
+                  <button class="btn btn-primary" id="api-chart-btn">查看榜单</button>
+                </div>
+                <div id="api-chart-result" class="api-result"><p class="api-empty">选择一个榜单，查看前 50 首；可一键带去「解析与重构」或加入候选篮。</p></div>
+              </div>
+            </div>
+
+            <div class="card basket-card">
+              <div class="card-head">
+                <h2>候选篮 <span class="basket-count" id="basket-count">0 首</span></h2>
+                <div class="btn-row">
+                  <button class="btn btn-sm" id="basket-copy">复制列表</button>
+                  <button class="btn btn-sm" id="basket-export">导出 CSV</button>
+                  <button class="btn btn-sm btn-primary" id="basket-create">用候选篮新建歌单</button>
+                  <button class="btn btn-sm" id="basket-clear">清空</button>
+                </div>
+              </div>
+              <div id="basket-list" class="basket-list"><p class="api-empty">候选篮是空的：在搜索结果、歌曲详情、歌手热门、排行榜里点「加入候选篮」。</p></div>
+            </div>
+          </section>
+        </main>
+      </div>
+    </div>
+
+    <!-- 弹窗容器 -->
+    <div class="modal-mask hidden" id="modal-mask">
+      <div class="modal" role="dialog" aria-modal="true">
+        <div class="modal-head">
+          <h3 id="modal-title"></h3>
+          <button class="modal-close" id="modal-close" aria-label="关闭">✕</button>
+        </div>
+        <div class="modal-body" id="modal-body"></div>
+        <div class="modal-foot hidden" id="modal-foot">
+          <button class="btn" id="modal-cancel">取消</button>
+          <button class="btn btn-primary" id="modal-ok">确定</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="toast-wrap" id="toast-wrap"></div>
+    <script src="app.js"></script>
+  </body>
+</html>
