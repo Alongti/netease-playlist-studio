@@ -1,0 +1,130 @@
+# 网易云歌单工作台 · NeteasePlaylistStudio
+
+> 解析你的网易云歌单，按语种 / 年代 / 曲风重构，筛选后一键写回成新歌单。Windows 桌面应用，数据只在本机处理。
+
+<p>
+  <img alt="platform" src="https://img.shields.io/badge/platform-Windows%2010%2F11-4f6ef7" />
+  <img alt="electron" src="https://img.shields.io/badge/Electron-45-2b2e3b" />
+  <img alt="license" src="https://img.shields.io/badge/license-MIT-1d9d61" />
+  <img alt="version" src="https://img.shields.io/badge/version-1.1.0-e0352b" />
+</p>
+
+## 功能
+
+| 模块 | 说明 |
+|---|---|
+| **解析与重构** | 读取歌单（公开链接/ID，或登录后读「我喜欢的音乐」与私有歌单），标注语种、年代、可播放状态与重复项；按语种×年代 / 语种 / 年代 / 仅去重 分组，组内可按热度、年份、时长排序；输出 `report.md`、`analysis.csv`、`restructured_plan.json`，并可在网易云里按分组一键新建歌单。 |
+| **曲风标签筛选** | 读取歌曲百科的曲风（songTag）、推荐标签（songBizTag）、语种、BPM 与发行年份，估算能量（0–100）、情绪明暗与氛围（热烈 / 力量 / 治愈 / 静谧）；支持关键词、曲风、语种、标签、氛围、BPM 范围、年份范围筛选，按歌手整批排除，按 BPM / 能量 / 年份 / 时长排序；复制结果、导出 CSV、用筛选结果直接新建歌单。 |
+| **歌单筛选器** | 手动勾选想保留的曲目、按歌手整批屏蔽（可撤销）、全选/反选/搜索，输入名称即可创建新歌单并写入所选曲目。 |
+| **智能衔接** | 为歌单求解「上一首自然流向下一首」的播放顺序：综合 BPM（支持半速 / 倍速对拍）、曲风、推荐标签、能量、情绪明暗、语种与年代 7 个维度计算相邻听感距离，多种衔接风格（平缓 / 渐进升温 / 逐步降温 / 波浪 / 循环 / BPM 递增递减 / 同曲风串联），逐处给出衔接度、等级与过渡建议，可导出报告或按此顺序新建歌单。 |
+| **风格分组报告** | 将全部自建歌单（含「我喜欢的音乐」）合并去重，按曲风（流行·抒情 / 流行·动感 / 摇滚 / 民谣 / R&B / 电子 / 说唱 …）生成单文件 HTML 与 Markdown 核对报告。**只读，不写入账号。** |
+| **接口工具** | 把内置接口服务做成随手可用的工具箱：搜索歌曲、查询歌曲详情 + 百科标签 + 能量氛围 + 歌词、歌手热门歌曲、排行榜浏览；结果可加入「候选篮」，再一键新建歌单或带到解析流程。 |
+
+## 下载与安装
+
+到 [Releases](../../releases) 下载：
+
+- `NeteasePlaylistStudio-Setup-1.1.0.exe` —— 安装版（可选安装目录、创建桌面与开始菜单快捷方式）
+- `NeteasePlaylistStudio-1.1.0-win-x64.zip` —— 免安装版（解压到单独的文件夹后运行其中的 `NeteasePlaylistStudio.exe`，可放 U 盘）
+
+当前仅提供 Windows x64 版本，暂无移动端 App。
+
+## 使用方式
+
+1. 首次打开点击右上角 **扫码登录**，用手机《网易云音乐》App 扫码（登录凭证只保存在本机用户目录，不会上传）。
+2. 想直接分析公开歌单，可以跳过登录，直接粘贴歌单链接或 ID（例如 `https://music.163.com/playlist?id=3778678` 或 `3778678`）。
+3. 六个功能页各司其职，输出文件统一保存在 `文档/NeteasePlaylistStudio/` 下，可在结果区「打开输出文件夹」直接查看。
+   - 「智能衔接」会把排序结果与过渡建议写入 `衔接排序/<时间戳>/`（`sequence_report.md`、`sequence.csv`、`sequence_plan.json`），点「按此顺序新建歌单」即可写回成新歌单。
+   - 「接口工具」使用应用内置的本地接口服务（`127.0.0.1` 动态端口），不依赖外部服务；查询结果可加入「候选篮」再统一建歌单。
+
+> **安全提示**：所有写回操作只会 **新建** 歌单并追加歌曲，不会修改或删除你的原歌单。批量新建/加歌存在一定的账号风控风险，请自行决定使用频率。
+
+## 从源码开发
+
+环境要求：Windows 10/11、Node.js ≥ 22、Python ≥ 3.9（仅构建本地核心 / 生成应用图标时需要）。
+
+```powershell
+git clone https://github.com/Alongti/netease-playlist-studio.git
+cd netease-playlist-studio
+npm install
+
+# 开发模式运行（本地核心优先用 python/dist/studio-core.exe，没有则回退到本机 python 运行源码）
+npm start
+
+# 单元测试
+npm test
+python -m unittest discover -s tests -p "test_*.py"
+```
+
+国内网络如果 Electron 下载慢，可先设置镜像再安装：
+
+```powershell
+$env:ELECTRON_MIRROR = "https://npmmirror.com/mirrors/electron/"
+npm install
+node node_modules/electron/install.js
+```
+
+### 构建安装包
+
+```powershell
+python -m pip install pyinstaller pillow
+$env:PYTHON = "python"          # 或本机 python.exe 的完整路径
+npm run dist                     # 生成图标 → 构建 python/dist/studio-core.exe → 打包 nsis 安装包与 zip
+```
+
+产物位于 `dist/`：
+
+- `NeteasePlaylistStudio-Setup-<version>.exe`
+- `NeteasePlaylistStudio-<version>-win-x64.zip`
+
+## 项目结构
+
+```
+electron/            Electron 主进程
+  main.js              应用入口、窗口、生命周期
+  api-server.js        进程内启动本地 NeteaseCloudMusicApi（仅监听 127.0.0.1）
+  ipc.js                IPC 处理器（登录、歌单、标签、智能衔接、接口工具、新建歌单、导出、打开目录）
+  netease.js            业务接口封装（读取走本地 API，写入走 weapi；搜索、详情、歌词、歌手、榜单等）
+  sequence.js           能量 / 情绪 / 氛围估算等纯函数（供筛选与衔接使用）
+  weapi.js              weapi 加密签名
+  python.js             调用本地计算核心 studio-core.exe
+  store.js              本地配置（Cookie 只存本机）
+  preload.js            contextBridge 白名单
+renderer/            渲染进程（原生 HTML/CSS/JS，无网络直连）
+python/              本地计算核心
+  studio_core.py         CLI 入口：refactor / style-report / sequence / version
+  refactor.py            歌单解析与重构（语种×年代、去重、CSV/Markdown 报告）
+  sequence.py            智能衔接排序（多维度听感距离、贪心 + 2-opt 优化、过渡建议）
+  references/            曲风分类与 HTML/Markdown 报告生成（MIT，见 THIRD_PARTY_NOTICES.md）
+scripts/build-core.mjs  用 PyInstaller 打包 studio-core.exe
+scripts/make-icon.py    用 Pillow 生成 build/icon.ico 与应用图标（build/icon.png）
+tests/                 Node 与 Python 单元测试（util / sequence / python core）
+docs/                  架构、隐私说明与截图
+```
+
+更多设计说明见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
+
+## 隐私
+
+- 所有请求都由本机主进程发出，不经过任何第三方服务器；本地接口只监听 `127.0.0.1`。
+- 登录 Cookie 存储在应用的本机用户数据目录（`%APPDATA%/NeteasePlaylistStudio/studio-config.json`），卸载时可自行删除。
+- 详见 [docs/PRIVACY.md](docs/PRIVACY.md)。
+
+## 免责声明
+
+- 本项目与网易云音乐官方无关，仅供个人学习与整理自己的歌单使用。
+- 接口来自公开的 [NeteaseCloudMusicApi](https://github.com/Binaryify/NeteaseCloudMusicApi) 及公开的 weapi 签名算法，随时可能因官方调整而失效。
+- 请遵守网易云音乐的用户协议，不要高频调用或用于商业用途。
+
+## 致谢
+
+- [NeteaseCloudMusicApi](https://github.com/Binaryify/NeteaseCloudMusicApi) —— 本地接口服务（MIT）
+- [netease-playlist-organizer](https://github.com/S-Sophia-H/netease-playlist-organizer) —— 曲风分类词典与分组报告思路（MIT）
+- [NeteasePlaylistClassifier](https://github.com/jrenc2002/NeteasePlaylistClassifier) —— 歌曲百科标签筛选的产品灵感
+- [playlist-picker](https://github.com/JunbeiZhang/playlist-picker) —— 本地歌单筛选器的产品灵感
+
+完整许可信息见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+
+## 许可证
+
+[MIT](LICENSE) © 2026 NeteasePlaylistStudio contributors

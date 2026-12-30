@@ -1,0 +1,13 @@
+# 统一换行符为 LF，避免 Windows 与 CI 之间出现无意义的整文件差异
+* text=auto eol=lf
+
+# 二进制资源不做换行符转换
+*.png binary
+*.ico binary
+*.jpg binary
+*.exe binary
+*.zip binary
+*.woff2 binary
+
+# 由 git 识别为二进制/生成文件，折叠 diff
+package-lock.json linguist-generated=true -diff
