@@ -2,6 +2,17 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [1.2.0] - 2026-12-31
+
+### 变更
+
+- **界面视觉改版（整体更圆润）**：引入四级圆角令牌（卡片 26px、面板 20px、内层块 18px、输入框 16px、按钮 / 标签 / 顶栏胶囊形 999px，弹窗与主视觉 30px），参考 daisyUI 的 `box / field / selector` 圆角体系与 HeroUI 的柔和卡片风格；侧栏改为悬浮圆角面板，顶栏改为胶囊玻璃条，页面背景加入柔和的暖红 / 冷蓝径向渐变，阴影改为双层柔和投影，表格、分组、衔接列表、日志、Toast 与弹窗同步圆角化。纯 CSS 实现，未引入任何运行时依赖，离线与 CSP 约束保持不变。
+- 应用与本地核心版本号升级到 1.2.0，打包产物更名为 `NeteasePlaylistStudio-Setup-1.2.0.exe` 与 `NeteasePlaylistStudio-1.2.0-win-x64.zip`。
+
+### 修复
+
+- 隐藏窗口模式下截图（`STUDIO_SMOKE` + `STUDIO_SCREENSHOT`）改为离屏渲染并对截图加超时保护，修复在 Windows 上隐藏窗口调用 `capturePage` 可能一直挂起的问题（仍不显示窗口、不抢占前台焦点）。
+
 ## [1.1.0] - 2026-12-30
 
 ### 新增

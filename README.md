@@ -6,7 +6,7 @@
   <img alt="platform" src="https://img.shields.io/badge/platform-Windows%2010%2F11-4f6ef7" />
   <img alt="electron" src="https://img.shields.io/badge/Electron-45-2b2e3b" />
   <img alt="license" src="https://img.shields.io/badge/license-MIT-1d9d61" />
-  <img alt="version" src="https://img.shields.io/badge/version-1.1.0-e0352b" />
+  <img alt="version" src="https://img.shields.io/badge/version-1.2.0-e0352b" />
 </p>
 
 ## 功能
@@ -24,8 +24,8 @@
 
 到 [Releases](../../releases) 下载：
 
-- `NeteasePlaylistStudio-Setup-1.1.0.exe` —— 安装版（可选安装目录、创建桌面与开始菜单快捷方式）
-- `NeteasePlaylistStudio-1.1.0-win-x64.zip` —— 免安装版（解压到单独的文件夹后运行其中的 `NeteasePlaylistStudio.exe`，可放 U 盘）
+- `NeteasePlaylistStudio-Setup-1.2.0.exe` —— 安装版（可选安装目录、创建桌面与开始菜单快捷方式）
+- `NeteasePlaylistStudio-1.2.0-win-x64.zip` —— 免安装版（解压到单独的文件夹后运行其中的 `NeteasePlaylistStudio.exe`，可放 U 盘）
 
 当前仅提供 Windows x64 版本，暂无移动端 App。
 
