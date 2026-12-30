@@ -26,6 +26,8 @@ function createWindow() {
   const iconPath = path.join(__dirname, '..', 'build', 'icon.ico');
   // 冒烟测试模式（STUDIO_SMOKE）下使用隐藏窗口，不抢占前台焦点
   const silent = Boolean(process.env.STUDIO_SMOKE);
+  // 仅隐藏窗口截图时启用离屏渲染（offscreen），这样不显示窗口也能拿到真实画面
+  const offscreenShot = silent && Boolean(process.env.STUDIO_SCREENSHOT);
   mainWindow = new BrowserWindow({
     width: 1320,
     height: 860,
@@ -41,6 +43,8 @@ function createWindow() {
       nodeIntegration: false,
       sandbox: false,
       spellcheck: false,
+      backgroundThrottling: false,
+      ...(offscreenShot ? { offscreen: true } : {}),
     },
   });
   Menu.setApplicationMenu(null);
@@ -96,8 +100,17 @@ function createWindow() {
         try {
           // 等一帧，避免截到异步操作收尾前的旧画面
           await new Promise((r) => setTimeout(r, 800));
-          const img = await json.capturePage();
-          fs.writeFileSync(process.env.STUDIO_SCREENSHOT, img.toPNG());
+          let png;
+          if (mainWindow && mainWindow.isVisible()) {
+            const img = await json.capturePage();
+            png = img.toPNG();
+          } else {
+            // 隐藏窗口下普通 capturePage 在 Windows 上可能挂起：离屏渲染模式直接 capturePage 并加超时兜底
+            const shot = json.capturePage().then((img) => img.toPNG());
+            const timeout = new Promise((_, reject) => setTimeout(() => reject(new Error('hidden screenshot timeout')), 8000));
+            png = await Promise.race([shot, timeout]);
+          }
+          fs.writeFileSync(process.env.STUDIO_SCREENSHOT, png);
         } catch (e) {
           errors.push('screenshot: ' + (e && e.message ? e.message : e));
         }
