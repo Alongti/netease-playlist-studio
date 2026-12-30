@@ -1,0 +1,35 @@
+name: 🐞 问题反馈
+description: 反馈一个 Bug 或功能异常
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: 问题描述
+      description: 发生了什么？你期望的结果是什么？
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. 打开「解析与重构」
+        2. 输入歌单 ...
+        3. 点击 ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: 应用版本与 Windows 版本
+      placeholder: "v1.0.0 / Windows 11 23H2"
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: 相关日志或截图（可选）
+      description: 请务必删除其中的 Cookie、账号等隐私信息后再粘贴
+      render: text

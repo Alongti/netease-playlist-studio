@@ -1,0 +1,37 @@
+appId: com.github.neteaseplayliststudio
+productName: NeteasePlaylistStudio
+copyright: Copyright (c) 2026 NeteasePlaylistStudio contributors
+directories:
+  output: dist
+  buildResources: build
+files:
+  - electron/**
+  - renderer/**
+  - package.json
+  - "!**/*.map"
+  - "!**/node_modules/**/*.d.ts"
+extraResources:
+  - from: python/dist/studio-core.exe
+    to: core/studio-core.exe
+asar: true
+win:
+  icon: build/icon.ico
+  executableName: NeteasePlaylistStudio
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: zip
+      arch:
+        - x64
+  artifactName: NeteasePlaylistStudio-${version}-win-${arch}.${ext}
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: 网易云歌单工作台
+  uninstallDisplayName: 网易云歌单工作台
+  artifactName: NeteasePlaylistStudio-Setup-${version}.${ext}
+  deleteAppDataOnUninstall: false

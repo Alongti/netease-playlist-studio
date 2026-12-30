@@ -1,0 +1,36 @@
+{
+  "name": "netease-playlist-studio",
+  "version": "1.1.0",
+  "description": "网易云歌单工作台：解析歌单并按语种/年代/曲风重构，按曲风、标签、语种、BPM、年份与氛围筛选排序，智能衔接排序，内置接口工具箱，新建歌单。",
+  "main": "electron/main.js",
+  "author": {
+    "name": "NeteasePlaylistStudio contributors"
+  },
+  "license": "MIT",
+  "private": false,
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Alongti/netease-playlist-studio.git"
+  },
+  "homepage": "https://github.com/Alongti/netease-playlist-studio#readme",
+  "bugs": {
+    "url": "https://github.com/Alongti/netease-playlist-studio/issues"
+  },
+  "scripts": {
+    "start": "electron .",
+    "dev": "electron . --dev",
+    "test": "node --test tests/util.test.js tests/sequence.test.js",
+    "test:python": "python -m unittest discover -s tests -p \"test_*.py\"",
+    "icon": "python scripts/make-icon.py",
+    "build:core": "node scripts/build-core.mjs",
+    "pack": "electron-builder --dir",
+    "dist": "python scripts/make-icon.py && node scripts/build-core.mjs && electron-builder --win nsis zip"
+  },
+  "dependencies": {
+    "NeteaseCloudMusicApi": "4.34.1"
+  },
+  "devDependencies": {
+    "electron": "45.8.3",
+    "electron-builder": "26.18.0"
+  }
+}
