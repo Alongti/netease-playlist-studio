@@ -1,0 +1,75 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read version
+        id: ver
+        shell: pwsh
+        run: |
+          $v = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          "version=$v" >> $env:GITHUB_OUTPUT
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: npm install --no-fund --no-audit
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install PyInstaller and Pillow
+        run: python -m pip install --upgrade pyinstaller pillow
+
+      - name: Run Node tests
+        run: npm test
+
+      - name: Run Python tests
+        run: python -m unittest discover -s tests -p "test_*.py"
+
+      - name: Generate app icon
+        run: python scripts/make-icon.py
+
+      - name: Build local core (studio-core.exe)
+        env:
+          PYTHON: python
+        run: node scripts/build-core.mjs
+
+      - name: Package installer and portable zip
+        run: npx electron-builder --win nsis zip --publish never
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: NeteasePlaylistStudio-windows-x64
+          path: |
+            dist/*.exe
+            dist/*.zip
+
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.ver.outputs.version }}
+          name: NeteasePlaylistStudio v${{ steps.ver.outputs.version }}
+          generate_release_notes: true
+          files: |
+            dist/*.exe
+            dist/*.zip
