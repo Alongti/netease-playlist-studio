@@ -1,7 +1,7 @@
 {
   "name": "netease-playlist-studio",
-  "version": "1.5.0",
-  "description": "网易云歌单工作台：风格蒸馏（每日推荐累计听歌蒸馏达设定次数后，自动生成 30/50/80 首长歌单；内置播放器计时 + 跳过原因确认），支持应用内检查、下载并重启安装新版本；解析歌单并按语种/年代/曲风重构，按曲风、标签、语种、BPM、年份与氛围筛选排序，智能衔接排序，内置接口工具箱，新建歌单。",
+  "version": "2.0.0",
+  "description": "多平台音乐工作台：支持网易云音乐与本地曲库（本地扫描 / 在线试听 / 音质切换 / 同步歌词），每个平台独立账号与配色并可统一或自定义主题；预留 QQ 音乐 / 酷狗 / 酷我 / 汽水登录接口与自有账号体系；含风格蒸馏、每日推荐、歌单解析与智能衔接、应用内自动更新。",
   "main": "electron/main.js",
   "author": {
     "name": "NeteasePlaylistStudio contributors"
@@ -19,7 +19,7 @@
   "scripts": {
     "start": "electron .",
     "dev": "electron . --dev",
-    "test": "node --test tests/util.test.js tests/sequence.test.js tests/recommend.test.js tests/updater.test.js",
+    "test": "node --test tests/util.test.js tests/sequence.test.js tests/recommend.test.js tests/updater.test.js tests/platforms.test.js",
     "test:python": "python -m unittest discover -s tests -p \"test_*.py\"",
     "icon": "python scripts/make-icon.py",
     "build:core": "node scripts/build-core.mjs",

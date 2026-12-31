@@ -3,6 +3,7 @@
 // 本地配置存储（仅保存在本机 userData 目录，不上传任何服务器）
 const fs = require('fs');
 const path = require('path');
+const { normalizeTheme, normalizePlatformId, isPlatformId } = require('./platforms');
 
 function normalizeRecommend(raw) {
   const out = { feedback: [], sessions: [] };
@@ -34,11 +35,79 @@ function normalizeDistill(raw) {
   return out;
 }
 
+/**
+ * 多平台会话存储：每个平台各自独立 { cookie, profile, updatedAt }。
+ * 旧配置（顶层 cookie / profile，没有 platforms 字段）自动迁移到 platforms.sessions.netease。
+ */
+function normalizePlatforms(raw) {
+  const out = { active: 'netease', sessions: {} };
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const rawP = src.platforms && typeof src.platforms === 'object' ? src.platforms : null;
+  if (rawP) {
+    out.active = normalizePlatformId(rawP.active);
+    const sessions = rawP.sessions && typeof rawP.sessions === 'object' ? rawP.sessions : {};
+    for (const id of Object.keys(sessions)) {
+      if (!isPlatformId(id)) continue;
+      const item = sessions[id];
+      if (!item || typeof item !== 'object') continue;
+      const cookie = typeof item.cookie === 'string' ? item.cookie : '';
+      const profile = item.profile && typeof item.profile === 'object' ? item.profile : null;
+      if (!cookie && !profile) continue;
+      out.sessions[id] = { cookie, profile, updatedAt: Number(item.updatedAt) || 0 };
+    }
+  }
+  // 旧版本只有网易云单账号：顶层 cookie / profile 迁移过来
+  if (!out.sessions.netease) {
+    const cookie = typeof src.cookie === 'string' ? src.cookie : '';
+    const profile = src.profile && typeof src.profile === 'object' ? src.profile : null;
+    if (cookie || profile) out.sessions.netease = { cookie, profile, updatedAt: 0 };
+  }
+  return out;
+}
+
+function normalizeLocal(raw) {
+  const out = { folders: [], tracks: [] };
+  if (!raw || typeof raw !== 'object') return out;
+  if (Array.isArray(raw.folders)) {
+    out.folders = Array.from(new Set(raw.folders.filter((x) => typeof x === 'string' && x.trim()))).slice(0, 50);
+  }
+  if (Array.isArray(raw.tracks)) {
+    out.tracks = raw.tracks
+      .filter((t) => t && typeof t === 'object' && typeof t.id === 'string' && typeof t.path === 'string')
+      .slice(0, 8000)
+      .map((t) => ({
+        id: t.id,
+        platform: 'local',
+        path: t.path,
+        title: typeof t.title === 'string' ? t.title : '',
+        artist: typeof t.artist === 'string' ? t.artist : '',
+        album: typeof t.album === 'string' ? t.album : '',
+        year: typeof t.year === 'string' ? t.year : '',
+        ext: typeof t.ext === 'string' ? t.ext : '',
+        size: Number(t.size) || 0,
+        durationMs: Number(t.durationMs) || 0,
+        coverExt: typeof t.coverExt === 'string' ? t.coverExt : '',
+        hasLyrics: Boolean(t.hasLyrics),
+        addedAt: Number(t.addedAt) || 0,
+      }));
+  }
+  return out;
+}
+
 class Store {
   /** @param {string} dir 配置目录（Electron app.getPath('userData')） */
   constructor(dir) {
     this.file = path.join(dir, 'studio-config.json');
-    this.data = { cookie: '', profile: null, daily: null, recommend: { feedback: [], sessions: [] }, distill: normalizeDistill(null) };
+    this.data = {
+      cookie: '',
+      profile: null,
+      platforms: normalizePlatforms(null),
+      theme: normalizeTheme(null),
+      local: normalizeLocal(null),
+      daily: null,
+      recommend: { feedback: [], sessions: [] },
+      distill: normalizeDistill(null),
+    };
     this.load();
   }
 
@@ -46,9 +115,14 @@ class Store {
     try {
       const raw = fs.readFileSync(this.file, 'utf8');
       const obj = JSON.parse(raw);
+      const platforms = normalizePlatforms(obj);
+      const ne = platforms.sessions.netease || { cookie: '', profile: null };
       this.data = {
-        cookie: typeof obj.cookie === 'string' ? obj.cookie : '',
-        profile: obj.profile && typeof obj.profile === 'object' ? obj.profile : null,
+        cookie: ne.cookie || '',
+        profile: ne.profile || null,
+        platforms,
+        theme: normalizeTheme(obj.theme),
+        local: normalizeLocal(obj.local),
         daily: obj.daily && typeof obj.daily === 'object' ? obj.daily : null,
         recommend: normalizeRecommend(obj.recommend),
         distill: normalizeDistill(obj.distill),
@@ -82,13 +156,77 @@ class Store {
   setSession(cookie, profile) {
     this.data.cookie = cookie || '';
     this.data.profile = profile || null;
+    if (!this.data.platforms) this.data.platforms = normalizePlatforms(null);
+    if (this.data.cookie || this.data.profile) {
+      this.data.platforms.sessions.netease = { cookie: this.data.cookie, profile: this.data.profile, updatedAt: Date.now() };
+    } else {
+      delete this.data.platforms.sessions.netease;
+    }
     this.save();
   }
 
   clearSession() {
     this.data.cookie = '';
     this.data.profile = null;
+    if (this.data.platforms && this.data.platforms.sessions) delete this.data.platforms.sessions.netease;
     this.save();
+  }
+
+  // ---------------- 多平台 ----------------
+  get platforms() {
+    return this.data.platforms;
+  }
+
+  setActivePlatform(id) {
+    const pid = normalizePlatformId(id);
+    if (!this.data.platforms) this.data.platforms = normalizePlatforms(null);
+    this.data.platforms.active = pid;
+    this.save();
+    return pid;
+  }
+
+  /** 获取某个平台已保存的会话（没有则返回 null） */
+  getPlatformSession(id) {
+    const pid = String(id || '');
+    if (pid === 'netease') {
+      if (this.loggedIn || this.data.profile) return { cookie: this.data.cookie || '', profile: this.data.profile || null };
+      const s = this.data.platforms && this.data.platforms.sessions ? this.data.platforms.sessions.netease : null;
+      return s ? { cookie: s.cookie || '', profile: s.profile || null } : null;
+    }
+    const s = this.data.platforms && this.data.platforms.sessions ? this.data.platforms.sessions[pid] : null;
+    return s ? { cookie: s.cookie || '', profile: s.profile || null } : null;
+  }
+
+  /** 写入 / 清除其它平台会话（为后续第三方平台适配器预留） */
+  setPlatformSession(id, session) {
+    const pid = String(id || '');
+    if (!isPlatformId(pid) || pid === 'netease' || pid === 'local') return;
+    if (!this.data.platforms) this.data.platforms = normalizePlatforms(null);
+    if (!session || (!session.cookie && !session.profile)) delete this.data.platforms.sessions[pid];
+    else this.data.platforms.sessions[pid] = { cookie: String(session.cookie || ''), profile: session.profile || null, updatedAt: Date.now() };
+    this.save();
+  }
+
+  // ---------------- 配色方案 ----------------
+  get theme() {
+    return normalizeTheme(this.data.theme);
+  }
+
+  setTheme(theme) {
+    this.data.theme = normalizeTheme(theme);
+    this.save();
+    return this.data.theme;
+  }
+
+  // ---------------- 本地曲库 ----------------
+  get local() {
+    return normalizeLocal(this.data.local);
+  }
+
+  setLocal(local) {
+    this.data.local = normalizeLocal(local);
+    this.save();
+    return this.data.local;
   }
 
   /** 当前（或最近一次）每日推荐会话；跨天由业务层判断并重新生成 */
@@ -122,4 +260,4 @@ class Store {
   }
 }
 
-module.exports = { Store, normalizeRecommend, normalizeDistill };
+module.exports = { Store, normalizeRecommend, normalizeDistill, normalizePlatforms, normalizeLocal };

@@ -4,10 +4,10 @@
     <meta charset="utf-8" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; img-src 'self' data: https:; media-src https: http: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
+      content="default-src 'self'; img-src 'self' data: https: studio-local:; media-src https: http: blob: studio-local:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
     />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>网易云歌单工作台</title>
+    <title>音乐工作台 · NeteasePlaylistStudio</title>
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
@@ -22,13 +22,15 @@
             </svg>
           </div>
           <div>
-            <div class="brand-name">歌单工作台</div>
-            <div class="brand-sub">听歌蒸馏 · 歌单工作台</div>
+            <div class="brand-name">音乐工作台</div>
+            <div class="brand-sub">多平台 · 听歌蒸馏 · 歌单</div>
           </div>
         </div>
         <nav class="nav" id="nav">
           <button class="nav-item active" data-tab="distill"><span class="nav-ico">✦</span>风格蒸馏</button>
           <button class="nav-item" data-tab="daily"><span class="nav-ico">♪</span>每日推荐</button>
+          <button class="nav-item" data-tab="library"><span class="nav-ico">♫</span>音乐库</button>
+          <button class="nav-item" data-tab="platforms"><span class="nav-ico">◉</span>平台与外观</button>
           <button class="nav-item" data-tab="refactor"><span class="nav-ico">✂</span>解析与重构</button>
           <button class="nav-item" data-tab="classify"><span class="nav-ico">◈</span>曲风标签筛选</button>
           <button class="nav-item" data-tab="picker"><span class="nav-ico">☑</span>歌单筛选器</button>
@@ -38,7 +40,7 @@
         </nav>
         <div class="sidebar-foot">
           <div class="foot-note">所有数据只在本机处理</div>
-          <button class="foot-ver" id="app-version" type="button" title="点击检查更新">v1.5.0</button>
+          <button class="foot-ver" id="app-version" type="button" title="点击检查更新">v2.0.0</button>
         </div>
       </aside>
 
@@ -46,6 +48,7 @@
         <header class="topbar">
           <div class="topbar-title" id="page-title">风格蒸馏</div>
           <div class="topbar-right">
+            <button class="platform-chip" id="platform-chip" type="button" title="切换音乐平台"><span class="pc-dot" id="pc-dot"></span><span id="pc-name">网易云音乐</span></button>
             <button class="update-pill hidden" id="update-pill" type="button"></button>
             <div class="account" id="account">
               <button class="btn btn-primary btn-sm" id="btn-login">扫码登录</button>
@@ -253,6 +256,113 @@
               </div>
               <div id="daily-profile" class="profile-wrap">
                 <p class="api-empty">生成每日推荐后，这里会显示从最近播放里蒸馏出的曲风、歌手、语种、BPM 与氛围偏好。</p>
+              </div>
+            </div>
+          </section>
+
+          <!-- 音乐库：本地音乐 + 在线搜索 + 歌词同步 -->
+          <section class="tab-panel" data-panel="library">
+            <div class="hero library-hero">
+              <div class="hero-kicker">MUSIC LIBRARY · 音乐库</div>
+              <h1>本地曲库与在线试听，一个播放器搞定</h1>
+              <p>扫描本机音乐文件夹，或直接搜索网易云曲库在线试听；支持音质切换与同步歌词。本地文件只在本机读取，不会上传。</p>
+            </div>
+            <div class="library-layout">
+              <div class="library-main">
+                <div class="card">
+                  <div class="card-head">
+                    <h2>本地音乐 <span class="basket-count" id="local-count">0 首</span></h2>
+                    <div class="btn-row">
+                      <button class="btn btn-sm btn-primary" id="local-add-folder">添加文件夹</button>
+                      <button class="btn btn-sm" id="local-scan">重新扫描</button>
+                    </div>
+                  </div>
+                  <div id="local-folders" class="folder-chips"></div>
+                  <div id="local-progress" class="daily-loading hidden">
+                    <div class="progress" id="local-progress-bar"><div class="progress-bar" style="width: 0%"></div></div>
+                    <span class="hint" id="local-progress-text">正在扫描…</span>
+                  </div>
+                  <div class="input-group lib-search-row">
+                    <input id="local-search" type="text" placeholder="搜索本地歌曲 / 歌手 / 专辑">
+                    <span class="muted small" id="local-hint"></span>
+                  </div>
+                  <div class="lib-list" id="local-list"><p class="api-empty">还没有本地歌曲：点「添加文件夹」选择音乐目录，然后会自动扫描。</p></div>
+                </div>
+                <div class="card">
+                  <div class="card-head">
+                    <h2>在线搜索 · 网易云</h2>
+                    <span class="muted small">在线试听 · 音质可选 · 歌词同步</span>
+                  </div>
+                  <div class="input-group lib-search-row">
+                    <input id="lib-search-input" type="text" placeholder="搜索歌曲、歌手或专辑">
+                    <button class="btn btn-primary" id="lib-search-btn">搜索</button>
+                  </div>
+                  <div class="lib-list" id="lib-search-list"><p class="api-empty">输入关键词搜索在线歌曲，点击任意一首即可试听。</p></div>
+                </div>
+              </div>
+              <aside class="card lyric-card" id="lyric-card">
+                <div class="card-head">
+                  <h2>歌词</h2>
+                  <span class="muted small" id="lyric-source"></span>
+                </div>
+                <div class="lyric-now">
+                  <div class="lyric-cover" id="lyric-cover">♪</div>
+                  <div class="lyric-now-text">
+                    <div class="lyric-title" id="lyric-title">还没有播放歌曲</div>
+                    <div class="lyric-artist" id="lyric-artist">点击本地歌曲或在线搜索结果开始播放</div>
+                  </div>
+                </div>
+                <div class="lyric-scroll" id="lyric-scroll">
+                  <p class="api-empty" id="lyric-empty">播放歌曲后这里会显示同步歌词；本地歌曲会读取与音频同名的 .lrc 文件。</p>
+                  <div id="lyric-lines" class="lyric-lines"></div>
+                </div>
+              </aside>
+            </div>
+          </section>
+
+          <!-- 平台与外观 -->
+          <section class="tab-panel" data-panel="platforms">
+            <div class="hero platform-hero">
+              <div class="hero-kicker">PLATFORMS &amp; THEME · 平台与外观</div>
+              <h1>选择你的音乐平台，每个平台独立空间与配色</h1>
+              <p>点选平台切换当前工作区：账号与内容互不影响，界面配色也会跟着平台变化。QQ 音乐 / 酷狗 / 酷我 / 汽水已预留登录与内容接口，接入适配器后即可启用；也可以在这里统一或自定义整套配色。</p>
+            </div>
+            <div class="platform-grid" id="platform-grid"></div>
+            <div class="card theme-card">
+              <div class="card-head">
+                <h2>配色方案</h2>
+                <span class="muted small" id="theme-current-label"></span>
+              </div>
+              <div class="theme-modes" id="theme-modes">
+                <button class="theme-mode" data-theme-mode="platform" type="button"><b>跟随平台</b><span>每个平台使用自己的品牌配色</span></button>
+                <button class="theme-mode" data-theme-mode="unified" type="button"><b>统一配色</b><span>所有平台统一使用一套品牌配色</span></button>
+                <button class="theme-mode" data-theme-mode="custom" type="button"><b>自定义</b><span>自己挑选主色与强调色</span></button>
+              </div>
+              <div class="theme-unified hidden" id="theme-unified">
+                <span class="muted small">统一使用的平台配色</span>
+                <div class="theme-swatches" id="theme-swatches"></div>
+              </div>
+              <div class="theme-custom hidden" id="theme-custom">
+                <label class="color-field"><span>主色</span><input type="color" id="theme-color-brand" value="#e0352b"></label>
+                <label class="color-field"><span>强调色</span><input type="color" id="theme-color-accent" value="#4f6ef7"></label>
+                <button class="btn btn-sm" id="theme-reset" type="button">恢复默认</button>
+              </div>
+              <div class="theme-preview" id="theme-preview">
+                <span class="muted small">效果预览</span>
+                <button class="btn btn-primary btn-sm" type="button">主按钮</button>
+                <button class="btn btn-ghost btn-sm" type="button">次要按钮</button>
+                <span class="tag mood">标签</span>
+              </div>
+            </div>
+            <div class="card account-card">
+              <div class="card-head">
+                <h2>账号与同步 <span class="basket-count">接口预留</span></h2>
+                <span class="muted small" id="account-hint">后期可注册账号，多端同步</span>
+              </div>
+              <p class="muted small" id="account-desc">账号系统尚未开放，接口已预留；当前所有数据仅保存在本机。</p>
+              <div class="btn-row">
+                <button class="btn btn-sm" id="account-login-btn" type="button" disabled title="接口已预留，即将开放">登录（即将开放）</button>
+                <button class="btn btn-sm" id="account-register-btn" type="button" disabled title="接口已预留，即将开放">注册（即将开放）</button>
               </div>
             </div>
           </section>
@@ -666,6 +776,32 @@
             </div>
           </section>
         </main>
+
+        <!-- 全局迷你播放器（本地曲库 + 在线试听） -->
+        <div class="player-bar hidden" id="player-bar">
+          <div class="pb-cover" id="pb-cover">♪</div>
+          <div class="pb-info">
+            <div class="pb-title" id="pb-title">—</div>
+            <div class="pb-artist" id="pb-artist">—</div>
+          </div>
+          <div class="pb-controls">
+            <button class="btn btn-sm pb-btn" id="pb-prev" type="button" title="上一首">⏮</button>
+            <button class="btn btn-primary pb-play" id="pb-toggle" type="button" title="播放 / 暂停">▶</button>
+            <button class="btn btn-sm pb-btn" id="pb-next" type="button" title="下一首">⏭</button>
+          </div>
+          <div class="pb-progress-wrap">
+            <span class="pb-time" id="pb-cur">0:00</span>
+            <div class="pb-progress" id="pb-progress" title="点击跳转"><div class="pb-bar" id="pb-bar"></div></div>
+            <span class="pb-time" id="pb-dur">0:00</span>
+          </div>
+          <select id="pb-quality" class="mini-select pb-quality" title="播放音质"></select>
+          <div class="pb-volume">
+            <span aria-hidden="true">🔊</span>
+            <input type="range" id="pb-volume" min="0" max="100" value="100" title="音量">
+          </div>
+          <button class="btn btn-sm pb-btn" id="pb-lyric-toggle" type="button" title="跳到歌词">词</button>
+          <audio id="lib-audio" preload="metadata"></audio>
+        </div>
       </div>
     </div>
 

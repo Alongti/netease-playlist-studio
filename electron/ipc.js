@@ -9,6 +9,10 @@ const { runCore } = require('./python');
 const { estimateFeatures, yearFromPublishTime, buildSequenceTrack, round2 } = require('./sequence');
 const recommend = require('./recommend');
 const { registerUpdaterIpc } = require('./updater');
+const platformsMeta = require('./platforms');
+const lyrics = require('./lyrics');
+const localLibrary = require('./local-library');
+const account = require('./account');
 
 const REFACTOR_MODES = new Set(['lang-era', 'lang', 'era', 'dedupe', 'none']);
 const REFACTOR_SORTS = new Set(['original', 'pop', 'year', 'duration']);
@@ -82,6 +86,135 @@ function registerIpc({ store, getApiPort, getWindow, updater }) {
 
   // ---------------- 应用内自动更新 ----------------
   if (updater) registerUpdaterIpc(handle, updater);
+
+  // ---------------- 多平台 / 配色方案 / 本地曲库 / 统一播放 ----------------
+  const coverDir = () => path.join(app.getPath('userData'), 'local-covers');
+  const findLocalTrack = (id) => store.local.tracks.find((t) => t.id === String(id)) || null;
+
+  const buildPlatformPayload = () => {
+    const active = store.platforms.active;
+    const list = platformsMeta.listPlatforms().map((p) => {
+      if (p.id === 'local') {
+        const lib = store.local;
+        return { ...p, loggedIn: true, profile: { nickname: `本机曲库 · ${lib.tracks.length} 首` } };
+      }
+      const session = store.getPlatformSession(p.id) || null;
+      const loggedIn = p.id === 'netease' ? store.loggedIn : Boolean(session && session.cookie);
+      return { ...p, loggedIn, profile: loggedIn ? (session && session.profile) || null : null };
+    });
+    return { active, theme: store.theme, platforms: list };
+  };
+
+  handle('platforms:list', async () => buildPlatformPayload());
+
+  handle('platform:setActive', async ({ platform } = {}) => {
+    if (!platformsMeta.isPlatformId(platform)) throw new Error('未知平台：' + String(platform || ''));
+    store.setActivePlatform(platform);
+    return buildPlatformPayload();
+  });
+
+  handle('theme:get', async () => store.theme);
+  handle('theme:set', async (raw = {}) => store.setTheme(raw));
+
+  handle('local:library', async () => store.local);
+
+  handle('local:pickFolders', async () => {
+    const res = await dialog.showOpenDialog(getWindow(), {
+      title: '选择本地音乐文件夹',
+      properties: ['openDirectory', 'multiSelections'],
+    });
+    if (res.canceled || !res.filePaths.length) return { folders: [] };
+    return { folders: res.filePaths };
+  });
+
+  handle('local:addFolder', async ({ folder } = {}) => {
+    const abs = path.resolve(String(folder || ''));
+    if (!folder || !fs.existsSync(abs) || !fs.statSync(abs).isDirectory()) throw new Error('文件夹不存在：' + String(folder || ''));
+    const cur = store.local;
+    const folders = Array.from(new Set([...cur.folders, abs])).slice(0, 50);
+    return store.setLocal({ ...cur, folders });
+  });
+
+  handle('local:removeFolder', async ({ folder } = {}) => {
+    const abs = path.resolve(String(folder || ''));
+    const cur = store.local;
+    const prefix = abs.endsWith(path.sep) ? abs : abs + path.sep;
+    const folders = cur.folders.filter((f) => path.resolve(f) !== abs);
+    const tracks = cur.tracks.filter((t) => {
+      const p = path.resolve(t.path);
+      return p !== abs && !p.startsWith(prefix);
+    });
+    return store.setLocal({ folders, tracks });
+  });
+
+  handle('local:scan', async ({ folders } = {}) => {
+    const cur = store.local;
+    const list = Array.isArray(folders) && folders.length ? folders.map((f) => path.resolve(String(f))).filter((f) => fs.existsSync(f)) : cur.folders;
+    if (!list.length) throw new Error('请先添加本地音乐文件夹');
+    send('local:progress', { done: 0, total: 0, scanning: true });
+    const tracks = localLibrary.scanFolders(list, {
+      coverDir: coverDir(),
+      onProgress: (p) => send('local:progress', p),
+    });
+    const local = store.setLocal({ folders: list, tracks });
+    send('local:progress', { done: tracks.length, total: tracks.length, scanning: false, finished: true });
+    return local;
+  });
+
+  handle('local:showFile', async ({ trackId } = {}) => {
+    const t = findLocalTrack(trackId);
+    if (!t) throw new Error('本地曲目不存在');
+    if (!fs.existsSync(t.path)) throw new Error('本地文件已不存在：' + t.path);
+    shell.showItemInFolder(t.path);
+    return { shown: t.path };
+  });
+
+  handle('player:qualities', async () => ({
+    netease: Object.entries(netease.QUALITY_LEVELS).map(([id, v]) => ({ id, label: v.label, br: v.br })),
+    local: [{ id: 'source', label: '本地源文件', br: 0 }],
+  }));
+
+  handle('player:url', async ({ platform = 'netease', trackId, quality = 'standard' } = {}) => {
+    if (platform === 'local') {
+      const t = findLocalTrack(trackId);
+      if (!t) throw new Error('本地曲目不存在，请重新扫描曲库');
+      if (!fs.existsSync(t.path)) throw new Error('本地文件已不存在：' + t.path);
+      return { url: 'studio-local://track/' + t.id, platform: 'local', quality: 'source', qualityLabel: '本地源文件', br: 0 };
+    }
+    if (platform === 'netease') {
+      const sid = Number(trackId);
+      if (!Number.isFinite(sid) || sid <= 0) throw new Error('歌曲 ID 不合法');
+      const res = await netease.songUrl(sid, store.cookie, quality);
+      if (!res.url) throw new Error(res.error || '没有可用的播放链接');
+      return { ...res, platform: 'netease', quality: res.quality, qualityLabel: res.levelLabel || '' };
+    }
+    throw new Error('该平台尚未接入在线播放接口');
+  });
+
+  handle('player:lyric', async ({ platform = 'netease', trackId } = {}) => {
+    if (platform === 'local') {
+      const t = findLocalTrack(trackId);
+      if (!t) throw new Error('本地曲目不存在');
+      const raw = localLibrary.readLyrics(t.path);
+      return { ...lyrics.buildLyricBundle({ raw }), source: raw ? 'lrc' : 'none' };
+    }
+    if (platform === 'netease') {
+      const sid = Number(trackId);
+      if (!Number.isFinite(sid) || sid <= 0) throw new Error('歌曲 ID 不合法');
+      const l = await netease.lyric(sid, store.cookie);
+      return { ...lyrics.buildLyricBundle({ raw: l.raw, translated: l.translated }), source: l.raw ? 'netease' : 'none' };
+    }
+    throw new Error('该平台尚未接入歌词接口');
+  });
+
+  // ---------------- 自有账号体系（接口预留） ----------------
+  handle('account:status', async () => account.accountState());
+  handle('account:register', async () => {
+    throw account.accountUnsupported('注册');
+  });
+  handle('account:login', async () => {
+    throw account.accountUnsupported('登录');
+  });
 
   // ---------------- 登录 ----------------
   handle('auth:status', async () => {

@@ -9,6 +9,22 @@ const INVOKE_CHANNELS = new Set([
   'update:check',
   'update:download',
   'update:install',
+  'platforms:list',
+  'platform:setActive',
+  'theme:get',
+  'theme:set',
+  'local:library',
+  'local:pickFolders',
+  'local:addFolder',
+  'local:removeFolder',
+  'local:scan',
+  'local:showFile',
+  'player:qualities',
+  'player:url',
+  'player:lyric',
+  'account:status',
+  'account:register',
+  'account:login',
   'auth:status',
   'auth:refresh',
   'auth:qr',
@@ -43,7 +59,7 @@ const INVOKE_CHANNELS = new Set([
   'shell:openExternal',
 ]);
 
-const EVENT_CHANNELS = new Set(['classify:progress', 'playlist:progress', 'sequence:progress', 'daily:progress', 'distill:progress', 'distill:done', 'distill:error', 'update:status', 'task:log']);
+const EVENT_CHANNELS = new Set(['classify:progress', 'playlist:progress', 'sequence:progress', 'daily:progress', 'distill:progress', 'distill:done', 'distill:error', 'update:status', 'local:progress', 'task:log']);
 
 contextBridge.exposeInMainWorld('studio', {
   /** @param {string} channel @param {any} payload */

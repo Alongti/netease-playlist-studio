@@ -31,11 +31,14 @@
 | 风格分组报告 | `style:run` | `studio-core style-report`（`references/classify.py`、`generate_report.py`） |
 | 接口工具 | `api:status` / `api:search` / `api:songDetail` / `api:artistTop` / `api:charts` / `api:chartTracks` | 全部经本地 NeteaseCloudMusicApi，渲染层不直连网络 |
 | 应用内自动更新 | `update:state` / `update:check` / `update:download` / `update:install` | `electron/updater.js`（electron-updater，更新源为 GitHub Releases 的 `latest.yml`）；事件 `update:status` 推送状态与下载进度 |
+| 平台与外观 | `platforms:list` / `platform:setActive` / `theme:get` / `theme:set` | `electron/platforms.js`（平台注册表、主题规范化）+ `Store.platforms / theme`；`html[data-platform]` 驱动整套 CSS 变量 |
+| 音乐库 · 本地与在线 | `local:pickFolders` / `local:addFolder` / `local:removeFolder` / `local:scan` / `local:library` / `local:showFile` / `player:qualities` / `player:url` / `player:lyric` | `electron/local-library.js` + `electron/lyrics.js` + `electron/netease.js`（`songUrl(id, cookie, quality)`、`lyric`）；`studio-local://` 协议托管本地音频与封面；事件 `local:progress` |
+| 账号与同步（预留） | `account:status` / `account:register` / `account:login` | `electron/account.js` 返回预留接口描述；注册 / 登录当前返回 501 |
 
 ## 关键设计决策
 
 ### 1. 渲染进程零网络直连
-`index.html` 的 CSP 设置为 `connect-src 'none'`，渲染进程不直接访问任何远程接口，也 `fetch` 不到本地接口；所有网络操作统一由主进程完成，渲染进程只能通过 `preload.js` 暴露的白名单频道调用。这样可以避免页面内 XSS 直接窃取 Cookie 或调用写接口。1.3.0 起 `media-src` 放行 `https: http: blob:`，仅供「每日推荐」页的内置 `<audio>` 加载网易云音频流，脚本与数据通道限制不变。
+`index.html` 的 CSP 设置为 `connect-src 'none'`，渲染进程不直接访问任何远程接口，也 `fetch` 不到本地接口；所有网络操作统一由主进程完成，渲染进程只能通过 `preload.js` 暴露的白名单频道调用。这样可以避免页面内 XSS 直接窃取 Cookie 或调用写接口。1.3.0 起 `media-src` 放行 `https: http: blob:`，仅供「每日推荐」与「音乐库」页的 `<audio>` 加载网易云音频流，脚本与数据通道限制不变；2.0.0 起 `media-src` 与 `img-src` 额外放行 `studio-local:`，只用于读取本地曲库索引里的音频与缓存封面。
 
 ### 2. Cookie 不出主进程
 登录成功后的 Cookie 保存在主进程 `Store`（`%APPDATA%/NeteasePlaylistStudio/studio-config.json`），渲染进程只能拿到 `loggedIn` 与昵称/头像等展示信息，永远看不到 Cookie 原文。
@@ -91,6 +94,16 @@
 4. **手动流程**：`autoDownload = false`、`autoInstallOnAppQuit = true`、`allowPrerelease = false`；发现新版本只弹出更新说明（`normalizeReleaseNotes` 清洗 HTML、截断到 1200 字），用户点「下载更新」后才调用 `downloadUpdate()`；下载进度经 `sanitizeProgress` 清理后推送；下载完成后由用户点「立即重启并安装」调用 `quitAndInstall(true, true)`，否则下次退出应用时自动安装。底层错误经 `friendlyUpdateError` 转为中文提示（404 未发布 / 网络 / 校验失败等）。
 5. **更新源与产物**：`electron-builder.yml` 配置 `publish: { provider: generic, url: https://github.com/Alongti/netease-playlist-studio/releases/latest/download }`，打包时生成 `latest.yml` 与安装包 `.blockmap`，发布工作流把 `dist/latest.yml`、`dist/*.blockmap` 一并上传到 GitHub Release；应用读取 `latest.yml` 校验 sha512 后下载安装包。
 
+### 4.5 多平台架构 · 主题 · 音乐库 · 统一播放器（2.0.0）
+
+1. **平台注册表**（`electron/platforms.js`）：内置 6 个平台，字段包括 `id / name / letter / status / loginMode / 品牌色（color / colorDark / colorSoft / accent / gradient / hero / glow）/ features / note`。`status: 'ready'` 的平台已接入（`netease` 扫码登录、`local` 免登录）；`status: 'reserved'` 的平台（`qq / kugou / kuwo / soda`）登录与内容接口已预留，`loginMode: 'reserved'`，在账号会话结构中拥有独立位置，待适配器实现「登录 / 歌单与搜索 / 播放链接（含音质）/ 歌词」四组接口后即可启用。
+2. **会话隔离**（`electron/store.js`）：`platforms: { active, sessions: { [platformId]: { cookie, profile, updatedAt } } }`。网易云仍通过顶层 `store.cookie / profile / setSession / clearSession` 读写（自动同步到 `sessions.netease`），旧配置（无 `platforms` 字段）加载时自动迁移；`setPlatformSession` 供其它平台适配器写入，`clearSession` 只清除网易云，不影响其它平台。`getPlatformSession('netease')` 保证网易云与本地/预留平台的会话完全独立。
+3. **主题系统**：`theme = { mode: 'platform' | 'unified' | 'custom', unified: '<platformId>', custom: { brand, accent } }`（`normalizeTheme` 校验模式、平台 id 与 `#rrggbb` 颜色）。渲染层 `applyTheme()` 把最终生效的平台写到 `html[data-platform]`，CSS 中以 `html[data-platform="qq"] { --brand: ... }` 等变量覆盖侧栏背景、导航高亮、主按钮、Hero 渐变与光晕；`custom` 模式由 `mixHex / rgbTuple` 在本地推导深色、柔和底色、渐变与 `--brand-rgb` 内联变量。主题保存在 `studio-config.json` 的 `theme` 字段。
+4. **本地曲库**（`electron/local-library.js`）：`scanFolders(folders, { coverDir, onProgress })` 递归列出音频文件（按扩展名过滤），`extractTags` 读取文件头并解析 ID3v2.2 / v2.3 / v2.4 文本帧（TIT2 / TPE1 / TALB / TYER / TDRC）、APIC 封面与 ID3v1 尾部（GBK 解码）；FLAC 解析 `fLaC` 元数据块中的 VORBIS_COMMENT（TITLE / ARTIST / ALBUM / DATE）与 PICTURE；无标签时用 `parseFileName` 退回「歌手 - 歌名」。封面写入 `userData/local-covers/<trackId>.<ext>`，歌词识别同目录同名 `.lrc`（大小写不敏感）。曲目索引 `{ id, path, title, artist, album, year, ext, size, durationMs, coverExt, hasLyrics }` 保存在 `studio-config.json` 的 `local` 字段（最多 8000 首，只保存路径与标签，不复制音频文件）。
+5. **本地媒体协议**（`electron/main.js`）：`protocol.registerSchemesAsPrivileged([{ scheme: 'studio-local', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }])`，在 `app.whenReady` 后 `protocol.handle('studio-local')`：`track/<id>` 与 `cover/<id>` 仅从 `store.local.tracks` 里按 id 查表得到文件路径，再用 `net.fetch(pathToFileURL(file))` 返回，不接受的 id 或不存在的文件返回 404，无法用来读取任意本地路径。
+6. **统一播放与音质**：`player:qualities` 返回网易云四档音质（`standard 128k / higher 192k / exhigh 320k / lossless 999k`）与本地「源文件」；`player:url` 对 `netease` 调用 `netease.songUrl(id, cookie, quality)`（`/song/url` 按档位 `br`，降级 `/song/url/v1` 按 `level`，返回 `quality / levelLabel / br / trial`），对 `local` 返回 `studio-local://track/<id>`。渲染层切换音质时重新取链接并保留当前播放进度与状态。`player:lyric` 对 `local` 读取同名 `.lrc`，对 `netease` 调用 `/lyric`（原文 + 翻译），统一经 `electron/lyrics.js` 的 `parseLrc` / `buildLyricBundle` 解析为 `{ time, text }` 升序数组；渲染层按 `timeupdate` 高亮当前行、自动滚动并支持点击跳转与翻译对照。
+7. **预留账号体系**（`electron/account.js`）：`accountState()` 返回 `supported: false, reason: 'reserved'`，声明预留通道（`account:status / register / login / logout / sync`）与计划同步字段（`platforms.sessions / theme / daily / recommend / distill / local.folders`）；`account:register / account:login` 当前抛出 501，渲染层在「平台与外观」页禁用对应按钮并展示说明。开放注册时只需在 `ipc.js` 实现这些通道并替换 `account.js` 的实现。
+
 ### 5. 端口与单实例
 - 应用使用 `app.requestSingleInstanceLock()` 保证只运行一个实例。
 - 本地 API 在 3000、3011–3016、3018–3020 中挑选第一个可用端口，只在 `127.0.0.1` 监听。
@@ -104,7 +117,8 @@
 
 | 路径 | 内容 |
 |---|---|
-| `%APPDATA%/NeteasePlaylistStudio/studio-config.json` | 登录 Cookie 与昵称/头像、每日推荐歌单与听歌 / 跳过反馈、风格蒸馏设置与历史长歌单（`daily`、`recommend`、`distill` 字段，仅本机） |
+| `%APPDATA%/NeteasePlaylistStudio/studio-config.json` | 多平台会话（`platforms.sessions`：网易云 Cookie / 昵称头像等，每平台独立）、配色方案（`theme`）、本地曲库索引（`local`：文件夹 + 曲目标签）、每日推荐歌单与听歌 / 跳过反馈、风格蒸馏设置与历史长歌单（`daily`、`recommend`、`distill` 字段，仅本机） |
+| `%APPDATA%/NeteasePlaylistStudio/local-covers/` | 本地音频内嵌封面的缓存图片（`<trackId>.<ext>`），删除曲库后不会自动清理但可手动删除 |
 | `文档/NeteasePlaylistStudio/重构报告/<时间戳>/` | `report.md`、`analysis.csv`、`restructured_plan.json` |
 | `文档/NeteasePlaylistStudio/风格分组报告/<时间戳>/` | `歌单风格分组.html`、`歌单风格分组.md`、`_state/` |
 | `文档/NeteasePlaylistStudio/衔接排序/<时间戳>/` | `sequence_report.md`、`sequence.csv`、`sequence_plan.json`、`sequence_input.json` |
@@ -115,6 +129,7 @@
 - `tests/sequence.test.js`：能量 / 情绪 / 氛围估算、年份换算、衔接特征记录整理。
 - `tests/recommend.test.js`：播放行为分类、画像蒸馏、正负反馈降权、候选打分、多样性挑选、跳过原因归纳、听歌总结、有效会话统计、蒸馏里程碑与自动触发状态、配置校验、Store 持久化（`daily / recommend / distill`）与旧配置兼容。
 - `tests/updater.test.js`：更新说明清洗与长度限制、中文错误映射、进度数值清理、开发 / 冒烟 / 自定义更新源的支持判定、检查 → 下载 → 安装完整状态流、并发检查去重、失败重试与模拟更新模式。
+- `tests/platforms.test.js`：平台元数据与预留状态、主题规范化 / 解析、LRC 时间轴与翻译合并、ID3v2 / ID3v1 / FLAC 标签与封面解析、本地扫描与同名 `.lrc` 识别、Store 旧配置迁移 / 多平台会话隔离 / 主题与本地曲库持久化、音质档位、预留账号接口描述。
 - `tests/test_python_core.py`：`studio-core` 的 `version` 与 `style-report` 端到端测试。
 - `tests/test_sequence.py`：衔接排序的 8 种模式、距离计算、建议文案与输出文件。
 - 冒烟测试：设置 `STUDIO_SMOKE=1` 启动应用（窗口隐藏、不抢占前台焦点），主进程在窗口加载完成后写入 `smoke-result.json` 并退出；可选 `STUDIO_SMOKE_EVAL` 在渲染层执行一段 JS 做端到端验证，`STUDIO_SCREENSHOT` 保存截图，`STUDIO_USER_DATA` 可指定隔离的用户数据目录（避免触碰真实登录配置），`STUDIO_UPDATE_MOCK` / `STUDIO_UPDATE_URL` 用于验证应用内自动更新界面与流程。

@@ -2,6 +2,35 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [2.0.0] - 2027-01-01
+
+### 新增
+
+- **多平台架构（平台切换 · 独立空间 · 预留登录接口）**：新增 `electron/platforms.js` 平台注册表与 `platforms:list` / `platform:setActive` 通道，内置 6 个平台：
+  - **网易云音乐**（已接入）：扫码登录，原有每日推荐、风格蒸馏、歌单解析 / 筛选 / 衔接等全部功能保持独立。
+  - **本地音乐**（已接入，免登录）：独立本地曲库，与网易云账号、数据互不影响。
+  - **QQ 音乐 / 酷狗音乐 / 酷我音乐 / 汽水音乐**：登录与内容接口已预留（`status: reserved`、`loginMode: reserved`），已具备独立账号会话位、内容空间与品牌配色，可直接切换体验；这些平台未提供面向个人开发者的公开登录 API，后续接入适配器（登录 / 歌单搜索 / 播放链接与音质 / 歌词四组接口）即可启用，当前点击「查看预留接口」会说明已预留的接口范围。
+  - 顶栏新增当前平台徽标（显示平台名与品牌色圆点），点击直达「平台与外观」页；「平台与外观」页提供平台卡片（设为当前 / 扫码登录 / 退出登录 / 管理本地曲库 / 查看预留接口）。
+  - `Store` 升级为多平台会话结构 `platforms: { active, sessions }`：每个平台独立保存 `{ cookie, profile, updatedAt }`，`setPlatformSession` 为后续平台适配器预留；旧版顶层 `cookie / profile` 自动迁移为 `platforms.sessions.netease`，退出网易云不影响其它平台会话。
+- **平台配色与主题系统**：
+  - 每个平台自带品牌配色（网易云红 / 本地青绿 / QQ 绿 / 酷狗蓝 / 酷我橙 / 汽水紫），渲染层通过 `html[data-platform]` CSS 变量统一切换侧栏、主按钮、导航高亮、Hero、播放器渐变与背景光晕。
+  - 「平台与外观」页提供三种配色方案：**跟随平台** / **统一配色**（所有平台统一使用某一平台配色）/ **自定义**（自选主色与强调色，自动推导深浅色、柔和底色、渐变与 RGB 阴影变量）；通过 `theme:get` / `theme:set` 持久化到本机配置，重启后保留。
+- **音乐库（本地曲库 + 在线试听 + 同步歌词）**：
+  - **本地音乐**：`local:pickFolders` / `local:addFolder` / `local:removeFolder` / `local:scan` / `local:library` / `local:showFile`，扫描多个文件夹（MP3 / FLAC / WAV / M4A / AAC / OGG / OPUS / WMA / APE / AIFF）；`electron/local-library.js` 解析 ID3v2.2–2.4（标题 / 歌手 / 专辑 / 年份 / APIC 内嵌封面）、ID3v1（GBK 兼容）与 FLAC VORBIS_COMMENT / PICTURE，无标签时退回「歌手 - 歌名」文件名；内嵌封面缓存到 `userData/local-covers/`；自动识别同名 `.lrc` 歌词；扫描过程经 `local:progress` 推送进度。
+  - **本地媒体协议**：主进程注册 `studio-local://`（`track/<id>` 播放、`cover/<id>` 封面），只映射曲库索引里的文件，不暴露任意路径读取；CSP 的 `img-src` / `media-src` 放行 `studio-local:`。
+  - **在线搜索 · 试听**：音乐库页可搜索网易云歌曲（复用 `api:search`），点击即播。
+  - **全局迷你播放器**：固定在主界面底部的播放条（封面 / 标题 / 歌手 / 上一首 / 播放暂停 / 下一首 / 可点击进度条 / 音量 / 音质下拉 / 歌词跳转），跨页面持续播放，切歌自动续播下一首。
+  - **音质可变**：`player:qualities` / `player:url` 统一取播放链接；网易云支持 标准 128k / 较高 192k / 极高 320k / 无损 999k 四档（`netease.songUrl` 新增 quality 参数，返回请求档位、实际码率与试听标记），切换音质保持播放进度与播放状态；本地歌曲固定「本地源文件」直达原文件。`player:lyric` 统一返回解析后的歌词（本地同名 `.lrc` 或网易云歌词 + 翻译）。
+  - **歌词同步**：`electron/lyrics.js` 解析 LRC 时间轴（支持一行多时间标签、毫秒、`[offset:]` 与元数据），音乐库右侧歌词面板随播放高亮当前行并自动滚动、支持中英翻译对照、点击任意行跳转进度。
+- **自有账号体系接口预留**：新增 `electron/account.js` 与 `account:status` / `account:register` / `account:login` 通道，「平台与外观」页展示「账号与同步（接口预留）」卡片与禁用按钮；返回预留通道列表（`account:status / register / login / logout / sync`）与计划同步字段（`platforms.sessions`、`theme`、`daily`、`recommend`、`distill`、`local.folders`），当前注册 / 登录返回 501 提示尚未开放。
+- 新增 `tests/platforms.test.js`（15 项）：平台元数据与预留状态、主题规范化与解析、LRC 解析与翻译合并、ID3v2 / ID3v1 / FLAC 标签解析、本地扫描与封面 / 歌词识别、Store 旧配置迁移 / 多平台会话隔离 / 主题与本地曲库持久化、音质档位、预留账号状态。`npm test` 现共 55 项 Node 测试。
+
+### 变更
+
+- 应用与本地核心版本号升级到 2.0.0，打包产物更名为 `NeteasePlaylistStudio-Setup-2.0.0.exe` 与 `NeteasePlaylistStudio-2.0.0-win-x64.zip`。
+- 品牌文案更新为「音乐工作台 · 多平台 · 听歌蒸馏 · 歌单」，窗口标题与页面标题同步更新；导航新增「音乐库」「平台与外观」两项（共 10 个标签页）。
+- `electron/main.js` 注册 `studio-local` 特权协议并托管本地曲库媒体读取；`electron/preload.js` 白名单新增 15 个调用通道与 `local:progress` 事件。
+
 ## [1.5.0] - 2026-12-31
 
 ### 新增

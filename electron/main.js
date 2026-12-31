@@ -2,7 +2,8 @@
 
 const fs = require('fs');
 const path = require('path');
-const { app, BrowserWindow, Menu, shell, dialog } = require('electron');
+const { app, BrowserWindow, Menu, shell, dialog, protocol, net } = require('electron');
+const { pathToFileURL } = require('url');
 const { Store } = require('./store');
 const { startApiServer } = require('./api-server');
 const netease = require('./netease');
@@ -18,6 +19,31 @@ const isDev = process.argv.includes('--dev');
 
 // 内置播放器：每日推荐歌单由用户主动点击/结束自动续播，桌面端无需额外手势
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
+
+// 本地曲库媒体协议：studio-local://track/<id> 与 studio-local://cover/<id>
+// 仅映射到本地曲库索引里的文件，不暴露任意路径读取。
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'studio-local', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } },
+]);
+
+function registerLocalMediaProtocol() {
+  protocol.handle('studio-local', async (request) => {
+    try {
+      const url = new URL(request.url);
+      const kind = url.hostname;
+      const id = decodeURIComponent(url.pathname.replace(/^\//, ''));
+      const track = store && store.local.tracks.find((t) => t.id === id);
+      if (!track) return new Response('Not Found', { status: 404 });
+      let filePath = '';
+      if (kind === 'track') filePath = track.path;
+      else if (kind === 'cover' && track.coverExt) filePath = path.join(app.getPath('userData'), 'local-covers', track.id + track.coverExt);
+      if (!filePath || !fs.existsSync(filePath)) return new Response('Not Found', { status: 404 });
+      return net.fetch(pathToFileURL(filePath).toString());
+    } catch (e) {
+      return new Response('Error', { status: 500 });
+    }
+  });
+}
 // 测试钩子：允许用隔离目录跑冒烟测试，避免改动真实用户配置（仅本地环境变量）
 if (process.env.STUDIO_USER_DATA) {
   try { app.setPath('userData', path.resolve(process.env.STUDIO_USER_DATA)); } catch { /* 忽略 */ }
@@ -44,7 +70,7 @@ function createWindow() {
     minHeight: 700,
     show: !silent,
     backgroundColor: '#f4f5fa',
-    title: '网易云歌单工作台',
+    title: '音乐工作台 · NeteasePlaylistStudio',
     icon: fs.existsSync(iconPath) ? iconPath : undefined,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -157,6 +183,7 @@ if (!app.requestSingleInstanceLock()) {
   app.whenReady().then(async () => {
     app.setAppUserModelId('com.github.neteaseplayliststudio');
     store = new Store(app.getPath('userData'));
+    registerLocalMediaProtocol();
     try {
       const { port } = await startApiServer();
       apiPort = port;

@@ -4,7 +4,7 @@
 
 | 版本 | 是否接收安全修复 |
 |---|---|
-| 1.5.x | ✅ |
+| 2.0.x | ✅ |
 
 ## 报告漏洞
 
@@ -20,7 +20,9 @@
 
 ## 安全设计要点
 
-- `renderer/` 设置了严格 CSP，禁止外部脚本与网络直连（`connect-src 'none'`）；`media-src` 仅放行 `https: http: blob:`，用于内置播放器加载网易云歌曲音频流，不开放脚本或数据接口。
+- `renderer/` 设置了严格 CSP，禁止外部脚本与网络直连（`connect-src 'none'`）；`media-src` 仅放行 `https: http: blob: studio-local:`，`img-src` 放行 `'self' data: https: studio-local:`，用于内置播放器加载网易云音频流、本地歌曲与缓存封面，不开放脚本或数据接口。
+- 本地媒体协议 `studio-local://` 只接受曲库索引里的曲目 id（`track/<id>` 播放、`cover/<id>` 封面），按 id 查表后返回对应文件，无法用它读取任意本地路径。
+- 多平台会话相互隔离：`studio-config.json` 的 `platforms.sessions` 按平台分别保存登录凭证；目前只有网易云音乐（扫码登录）与本地音乐（免登录）具备真实会话，QQ 音乐 / 酷狗 / 酷我 / 汽水为预留接口，不发起任何第三方登录或数据请求；自有账号体系（`account:*`）为预留通道，当前不联网。
 - 每日推荐的听歌记录、跳过原因，以及风格蒸馏设置与生成的长歌单只写入本机 `studio-config.json`（`daily`、`recommend`、`distill` 字段），不会上传；「退出登录」只清除 Cookie 与账号资料，如需清除听歌学习数据可删除该文件。
 - `contextIsolation: true`、`nodeIntegration: false`，仅通过 `preload.js` 暴露白名单 IPC 通道。
 - 文件打开/导出路径限制在应用导出目录（`文档/NeteasePlaylistStudio`）内。

@@ -381,17 +381,34 @@ async function personalFm(cookie = '') {
   }
 }
 
+/** 音质档位：对应网易云 /song/url 的 br 与 /song/url/v1 的 level */
+const QUALITY_LEVELS = {
+  standard: { level: 'standard', br: 128000, label: '标准音质' },
+  higher: { level: 'higher', br: 192000, label: '较高音质' },
+  exhigh: { level: 'exhigh', br: 320000, label: '极高音质' },
+  lossless: { level: 'lossless', br: 999000, label: '无损音质' },
+};
+
+function normalizeQuality(q) {
+  return Object.prototype.hasOwnProperty.call(QUALITY_LEVELS, q) ? q : 'standard';
+}
+
 /**
  * 获取歌曲播放链接。
  * 实测 /song/url/v1 容易触发 -460 风控，优先走 /song/url，失败再降级尝试 v1。
- * 返回 { url, br, size, type, fee, trial } 或 { url:'', unavailable:true, error }。
+ * @param {number} id 歌曲 ID
+ * @param {string} [cookie]
+ * @param {'standard'|'higher'|'exhigh'|'lossless'} [quality] 音质档位
+ * 返回 { url, br, size, type, fee, trial, quality, levelLabel } 或 { url:'', unavailable:true, error }。
  */
-async function songUrl(id, cookie = '', br = 128000) {
+async function songUrl(id, cookie = '', quality = 'standard') {
   const sid = Number(id);
+  const q = normalizeQuality(quality);
+  const cfg = QUALITY_LEVELS[q];
   if (!(sid > 0)) return { url: '', unavailable: true, error: '歌曲 ID 不合法' };
   const attempts = [
-    ['/song/url', { id: sid, br }],
-    ['/song/url/v1', { id: sid, level: 'standard' }],
+    ['/song/url', { id: sid, br: cfg.br }],
+    ['/song/url/v1', { id: sid, level: cfg.level }],
   ];
   let lastErr = '';
   for (const [route, params] of attempts) {
@@ -406,6 +423,8 @@ async function songUrl(id, cookie = '', br = 128000) {
           type: String(item.type || ''),
           fee: Number(item.fee) || 0,
           trial: Boolean(item.freeTrialInfo),
+          quality: q,
+          levelLabel: cfg.label,
         };
       }
       lastErr = (j && (j.message || j.msg)) || '';
@@ -418,7 +437,7 @@ async function songUrl(id, cookie = '', br = 128000) {
       lastErr = (e && e.message) || String(e);
     }
   }
-  return { url: '', unavailable: true, error: lastErr || '没有可用的播放链接' };
+  return { url: '', unavailable: true, error: lastErr || '没有可用的播放链接', quality: q };
 }
 
 module.exports = {
@@ -449,4 +468,6 @@ module.exports = {
   recommendSongs,
   personalFm,
   songUrl,
+  QUALITY_LEVELS,
+  normalizeQuality,
 };
