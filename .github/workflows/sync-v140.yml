@@ -22,21 +22,22 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          curl -fsSL --retry 5 --retry-delay 2 -o CHANGELOG.md "https://aka.doubaocdn.com/s/e6PyCpyDyK"
-          curl -fsSL --retry 5 --retry-delay 2 -o README.md "https://aka.doubaocdn.com/s/2VKbOeD7tT"
-          curl -fsSL --retry 5 --retry-delay 2 -o SECURITY.md "https://aka.doubaocdn.com/s/sfVjCwK2f5"
-          curl -fsSL --retry 5 --retry-delay 2 -o docs/ARCHITECTURE.md "https://aka.doubaocdn.com/s/Y3U82qBUST"
-          curl -fsSL --retry 5 --retry-delay 2 -o docs/PRIVACY.md "https://aka.doubaocdn.com/s/Qi4v7VnnW8"
-          curl -fsSL --retry 5 --retry-delay 2 -o electron/ipc.js "https://aka.doubaocdn.com/s/RzHT2qefWA"
-          curl -fsSL --retry 5 --retry-delay 2 -o electron/preload.js "https://aka.doubaocdn.com/s/hU8x3j1qer"
-          curl -fsSL --retry 5 --retry-delay 2 -o electron/recommend.js "https://aka.doubaocdn.com/s/9sE56qzNCN"
-          curl -fsSL --retry 5 --retry-delay 2 -o electron/store.js "https://aka.doubaocdn.com/s/f1aZvbCIm1"
-          curl -fsSL --retry 5 --retry-delay 2 -o package.json "https://aka.doubaocdn.com/s/BI2iknCnMd"
-          curl -fsSL --retry 5 --retry-delay 2 -o python/studio_core.py "https://aka.doubaocdn.com/s/Ldn9xSqjPU"
-          curl -fsSL --retry 5 --retry-delay 2 -o renderer/app.js "https://aka.doubaocdn.com/s/89nIVI00aH"
-          curl -fsSL --retry 5 --retry-delay 2 -o renderer/index.html "https://aka.doubaocdn.com/s/V7TGxeMmYV"
-          curl -fsSL --retry 5 --retry-delay 2 -o renderer/styles.css "https://aka.doubaocdn.com/s/CSkKTULGh0"
-          curl -fsSL --retry 5 --retry-delay 2 -o tests/recommend.test.js "https://aka.doubaocdn.com/s/WIw1cH2yIM"
+          dl() { curl -fsSL --retry 3 --retry-delay 2 --connect-timeout 15 --max-time 90 -o "$1" "$2"; }
+          dl CHANGELOG.md "https://litter.catbox.moe/v2ht6e.md"
+          dl README.md "https://litter.catbox.moe/1wo3rv.md"
+          dl SECURITY.md "https://litter.catbox.moe/amoha6.md"
+          dl docs/ARCHITECTURE.md "https://litter.catbox.moe/0nn2lx.md"
+          dl docs/PRIVACY.md "https://litter.catbox.moe/1ufm60.md"
+          dl electron/ipc.js "https://litter.catbox.moe/mku9p0.js"
+          dl electron/preload.js "https://litter.catbox.moe/7fjnn6.js"
+          dl electron/recommend.js "https://litter.catbox.moe/w2u9iz.js"
+          dl electron/store.js "https://litter.catbox.moe/2invu0.js"
+          dl package.json "https://litter.catbox.moe/fkopif.json"
+          dl python/studio_core.py "https://litter.catbox.moe/y84toz.py"
+          dl renderer/app.js "https://litter.catbox.moe/60l0qq.js"
+          dl renderer/index.html "https://litter.catbox.moe/tsglie.html"
+          dl renderer/styles.css "https://litter.catbox.moe/k3rwii.css"
+          dl tests/recommend.test.js "https://litter.catbox.moe/oqpiob.js"
           check() { actual=$(stat -c%s "$1"); if [ "$actual" != "$2" ]; then echo "size mismatch $1: $actual != $2"; exit 1; fi; echo "ok $1 ($actual bytes)"; }
           check CHANGELOG.md 12284
           check README.md 12173
