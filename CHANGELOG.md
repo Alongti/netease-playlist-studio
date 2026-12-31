@@ -2,6 +2,26 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [1.4.0] - 2026-12-31
+
+### 新增
+
+- **风格蒸馏 · 长歌单（新的主页）**：工作台首页改为「风格蒸馏」，把每日推荐听歌蒸馏累积成一份长期风格长歌单。
+  - **蒸馏进度**：累计完成「每日推荐听歌蒸馏」达到设定次数（可选 3 / 5 / 7 / 10 次，默认 7 次）后解锁长歌单。一次每日推荐会话至少实际播放过 1 首（听完 / 听了一段 / 短听 / 跳过）并点「结束并总结」，才计为 1 次有效蒸馏；未播放任何歌曲的总结不计入，同一 `日期#批次` 只计一次。
+  - **自动触发**：达到门槛时，在听歌总结完成后于后台自动蒸馏一份长歌单（进程度实时显示）；之后每再完成设定次数会自动更新一次。也可在已达标时手动「重新蒸馏」，旧长歌单保留在历史里（最多 5 份）并支持切换查看。
+  - **长歌单长度**：可选 30 / 50 / 80 首（默认 50 首）。候选来自风格锚点（最近播放 + 历史听完 / 听了一段）的相似歌曲、常听歌手热门歌曲、网易云每日推荐与私人 FM；排除最近播放过、历史每日推荐出现过以及上一份长歌单里的歌。候选不足时按顺序逐级放宽多样性约束（默认同歌手 ≤ 3、主曲风 ≤ 20%、同氛围 ≤ 34%）。
+  - **蒸馏打分**：风格画像加重长期正向听歌（听完 +0.7、听了一段 +0.25）并叠加全部跳过原因降权；长歌单打分强调风格契合（60% 画像匹配 + 40% 来源相似 − 历史负反馈惩罚）。每首歌会标注推荐理由（如「契合蒸馏出的『流行』风格；与你常听的《…》相似」）和匹配度。
+  - **界面**：新增「蒸馏进度」卡片（进度条、设置、生成按钮与后台任务进度条）、「风格长歌单」列表与历史切换、「蒸馏风格画像」；原概览页的功能入口收进「更多歌单工具」卡片并全部可点击跳转；「每日推荐」页新增当前蒸馏进度提示条。默认落地页改为「风格蒸馏」，导航顺序为 风格蒸馏 → 每日推荐 → 其余工具，切换标签页自动回到顶部。
+  - **存储**：`studio-config.json` 新增 `distill` 字段（`threshold`、`length`、`lastMilestone`、最近 5 份 `playlists`），兼容旧配置；退出登录仍保留全部蒸馏与学习数据。
+  - **接口**：新增 IPC `distill:state / distill:config / distill:generate` 与 `distill:progress / distill:done / distill:error` 事件；`daily:summary` 返回值增加 `distill.autoStarted`，会话记录补充 `played` 字段并兼容旧会话。
+- `electron/recommend.js` 新增纯函数：`normalizeDistillConfig`、`sessionPlayedCount`、`countValidSessions`、`distillState`、`buildDistillTitle`；`buildTasteProfile` 支持 `completedWeight / partialWeight`，`scoreCandidate` 支持自定义 `tasteWeight / sourceWeight`，`selectDailyTracks` 支持自定义同歌手 / 同曲风 / 同氛围上限并据此逐级放宽。
+- 新增 6 项单元测试（`tests/recommend.test.js`，共 31 项 Node 测试）：长歌单画像 / 打分权重、长歌单多样性上限、有效会话统计、里程碑与自动触发状态、配置校验与标题生成、Store 蒸馏持久化与旧配置兼容。
+
+### 变更
+
+- 应用与本地核心版本号升级到 1.4.0，打包产物更名为 `NeteasePlaylistStudio-Setup-1.4.0.exe` 与 `NeteasePlaylistStudio-1.4.0-win-x64.zip`。
+- 侧栏品牌副标题改为「听歌蒸馏 · 歌单工作台」；顶栏标题默认「风格蒸馏」；页脚版本 v1.4.0。
+
 ## [1.3.0] - 2026-12-31
 
 ### 新增

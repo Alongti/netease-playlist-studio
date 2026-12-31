@@ -27,6 +27,11 @@ const REASON_LABELS = Object.fromEntries(REASON_OPTIONS.map((r) => [r.key, r.lab
 
 const PLAY_STATUSES = ['pending', 'completed', 'partial', 'short', 'skipped', 'unavailable'];
 
+/** 风格蒸馏长歌单的默认设置与界面可选值 */
+const DISTILL_DEFAULTS = { threshold: 7, length: 50 };
+const DISTILL_THRESHOLD_OPTIONS = [3, 5, 7, 10];
+const DISTILL_LENGTH_OPTIONS = [30, 50, 80];
+
 function localDateStr(d = new Date()) {
   const p = (n) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
@@ -117,9 +122,9 @@ function normalizeWeights(map) {
 
 /**
  * 蒸馏口味画像：基准是最近播放的种子歌曲（带权重），再叠加历史上「听完 / 听了一段」的正反馈。
- * @param {{seedTracks?:Array, feedback?:Array}} input
+ * @param {{seedTracks?:Array, feedback?:Array, completedWeight?:number, partialWeight?:number}} input
  */
-function buildTasteProfile({ seedTracks = [], feedback = [] } = {}) {
+function buildTasteProfile({ seedTracks = [], feedback = [], completedWeight = 0.5, partialWeight = 0.18 } = {}) {
   const acc = { genres: {}, tags: {}, languages: {}, moods: {}, artists: {} };
   let bpmSum = 0, bpmW = 0, energySum = 0, energyW = 0, valenceSum = 0, valenceW = 0;
   let seedCount = 0;
@@ -151,9 +156,11 @@ function buildTasteProfile({ seedTracks = [], feedback = [] } = {}) {
     addTrack(item, Number.isFinite(w) && w > 0 ? w : 1);
     seedCount += 1;
   }
+  const cw = Number.isFinite(Number(completedWeight)) && Number(completedWeight) >= 0 ? Number(completedWeight) : 0.5;
+  const pw = Number.isFinite(Number(partialWeight)) && Number(partialWeight) >= 0 ? Number(partialWeight) : 0.18;
   for (const rec of feedback || []) {
     if (!rec) continue;
-    const w = rec.status === 'completed' ? 0.5 : rec.status === 'partial' ? 0.18 : 0;
+    const w = rec.status === 'completed' ? cw : rec.status === 'partial' ? pw : 0;
     if (w > 0) { addTrack(rec, w); positiveCount += 1; }
   }
 
@@ -274,11 +281,20 @@ function feedbackPenalty(candidate, feedback = []) {
  * - source 48%：来自相似歌曲 / 每日推荐 / 私人 FM 的推荐依据
  * - penalty：历史跳过与原因反馈的降权
  */
-function scoreCandidate(candidate, profile, feedback = []) {
+function scoreCandidate(candidate, profile, feedback = [], opts = {}) {
   const taste = tasteScore(candidate, profile);
   const source = sourceScore((candidate && candidate.source) || {});
   const penalty = feedbackPenalty(candidate, feedback);
-  const score = round2(clamp01(0.52 * taste + 0.48 * source - penalty));
+  const rawTaste = Number(opts.tasteWeight);
+  const rawSource = Number(opts.sourceWeight);
+  let tw = 0.52;
+  let sw = 0.48;
+  if (Number.isFinite(rawTaste) && Number.isFinite(rawSource) && rawTaste > 0 && rawSource > 0) {
+    const sum = rawTaste + rawSource;
+    tw = rawTaste / sum;
+    sw = rawSource / sum;
+  }
+  const score = round2(clamp01(tw * taste + sw * source - penalty));
   return { score, taste: round2(taste), source: round2(source), penalty };
 }
 
@@ -312,9 +328,16 @@ function selectDailyTracks(scoredCandidates, opts = {}) {
   const genreKey = (c) => String((c.genreKeys && c.genreKeys[0]) || '').toLowerCase();
   const moodKey = (c) => String(c.mood || '');
 
+  const baseArtist = Math.max(1, Number(opts.maxPerArtist) || 2);
+  const baseGenre = Math.max(1, Number(opts.maxPerGenre) || 4);
+  const baseMood = Math.max(1, Number(opts.maxPerMood) || 7);
   const passes = [
-    { maxArtist: Number(opts.maxPerArtist) || 2, maxGenre: Number(opts.maxPerGenre) || 4, maxMood: Number(opts.maxPerMood) || 7 },
-    { maxArtist: 3, maxGenre: 8, maxMood: 12 },
+    { maxArtist: baseArtist, maxGenre: baseGenre, maxMood: baseMood },
+    {
+      maxArtist: baseArtist + 1,
+      maxGenre: Math.max(baseGenre * 2, 8),
+      maxMood: Math.max(baseMood * 2, 12),
+    },
     { maxArtist: Infinity, maxGenre: Infinity, maxMood: Infinity },
   ];
 
@@ -451,12 +474,89 @@ function sanitizeReasons(reasons) {
   return [...new Set(list)];
 }
 
+/** 清洗风格蒸馏设置：门槛 2~30 次，长歌单长度 10~150 首 */
+function normalizeDistillConfig(raw = {}) {
+  const th = Math.round(Number(raw && raw.threshold));
+  const len = Math.round(Number(raw && raw.length));
+  return {
+    threshold: Number.isFinite(th) ? Math.min(30, Math.max(2, th)) : DISTILL_DEFAULTS.threshold,
+    length: Number.isFinite(len) ? Math.min(150, Math.max(10, len)) : DISTILL_DEFAULTS.length,
+  };
+}
+
+/** 一次每日推荐会话是否算作「有效蒸馏」：至少实际播放过 1 首（听完 / 听了一段 / 短听 / 跳过） */
+function sessionPlayedCount(s) {
+  if (!s || typeof s !== 'object') return 0;
+  if (Number.isFinite(Number(s.played))) return Math.max(0, Number(s.played));
+  const total = Number(s.total) || 0;
+  const pending = Number(s.pending) || 0;
+  const unavailable = Number(s.unavailable) || 0;
+  return Math.max(0, total - pending - unavailable);
+}
+
+/** 统计有效蒸馏次数：按 日期#批次 去重，至少播放过 1 首且点过「结束并总结」的每日推荐才算 1 次 */
+function countValidSessions(sessions = []) {
+  const seen = new Set();
+  let n = 0;
+  for (const s of sessions || []) {
+    if (!s || typeof s !== 'object') continue;
+    const key = `${s.date || ''}#${s.batchNo || 1}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    if (sessionPlayedCount(s) > 0) n += 1;
+  }
+  return n;
+}
+
+/**
+ * 风格蒸馏进度：累计足够次数的「每日推荐听歌蒸馏」后解锁长歌单。
+ * 每达到 threshold 的整数倍（threshold、2*threshold…）会触发一次自动生成；
+ * 生成后 lastMilestone 记为当时的有效次数，手动重新蒸馏也会刷新它。
+ */
+function distillState({ sessions = [], distill = {}, generating = false, progress = null, error = '' } = {}) {
+  const cfg = normalizeDistillConfig(distill);
+  const completedSessions = countValidSessions(sessions);
+  const lastMilestone = Math.max(0, Math.floor(Number(distill && distill.lastMilestone) || 0));
+  const milestoneFloor = Math.floor(lastMilestone / cfg.threshold);
+  const milestonesReached = Math.floor(completedSessions / cfg.threshold);
+  const pendingAuto = milestonesReached > milestoneFloor;
+  const nextMilestone = (milestoneFloor + 1) * cfg.threshold;
+  const remaining = Math.max(0, nextMilestone - completedSessions);
+  return {
+    completedSessions,
+    threshold: cfg.threshold,
+    length: cfg.length,
+    lastMilestone,
+    milestonesReached,
+    pendingAuto,
+    nextMilestone,
+    remaining,
+    canGenerate: completedSessions >= cfg.threshold,
+    generating: Boolean(generating),
+    progress: progress || null,
+    error: error || '',
+  };
+}
+
+/** 根据风格画像生成默认长歌单名称（最长 40 字符，与网易云歌单名称限制一致） */
+function buildDistillTitle(profileSnapshot = {}, date = '') {
+  const genres = (profileSnapshot.topGenres || []).slice(0, 2).map((g) => g && g.name).filter(Boolean);
+  const bits = [];
+  if (genres.length) bits.push(genres.join(' / '));
+  if (profileSnapshot.topMood) bits.push(profileSnapshot.topMood);
+  const core = bits.length ? bits.join(' · ') : '我的风格';
+  return `风格蒸馏 · ${core}${date ? ' · ' + date : ''}`.slice(0, 40);
+}
+
 module.exports = {
   DAY_MS,
   REASON_OPTIONS,
   REASON_KEYS,
   REASON_LABELS,
   PLAY_STATUSES,
+  DISTILL_DEFAULTS,
+  DISTILL_THRESHOLD_OPTIONS,
+  DISTILL_LENGTH_OPTIONS,
   localDateStr,
   classifyPlayStatus,
   mergePlayStatus,
@@ -474,4 +574,9 @@ module.exports = {
   sanitizeReasons,
   mapLookup,
   hash01,
+  normalizeDistillConfig,
+  sessionPlayedCount,
+  countValidSessions,
+  distillState,
+  buildDistillTitle,
 };

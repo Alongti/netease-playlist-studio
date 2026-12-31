@@ -1,7 +1,7 @@
 {
   "name": "netease-playlist-studio",
-  "version": "1.3.0",
-  "description": "网易云歌单工作台：每日推荐 · 听歌蒸馏（内置播放器计时 + 跳过原因确认），解析歌单并按语种/年代/曲风重构，按曲风、标签、语种、BPM、年份与氛围筛选排序，智能衔接排序，内置接口工具箱，新建歌单。",
+  "version": "1.4.0",
+  "description": "网易云歌单工作台：风格蒸馏（每日推荐累计听歌蒸馏达设定次数后，自动生成 30/50/80 首长歌单；内置播放器计时 + 跳过原因确认），解析歌单并按语种/年代/曲风重构，按曲风、标签、语种、BPM、年份与氛围筛选排序，智能衔接排序，内置接口工具箱，新建歌单。",
   "main": "electron/main.js",
   "author": {
     "name": "NeteasePlaylistStudio contributors"

@@ -284,3 +284,144 @@ test('localDateStr：输出本地 YYYY-MM-DD', () => {
   assert.equal(rec.localDateStr(d), '2026-01-05');
   assert.match(rec.localDateStr(), /^\d{4}-\d{2}-\d{2}$/);
 });
+
+test('buildTasteProfile / scoreCandidate：长歌单可加重长期听歌与画像权重', () => {
+  const seeds = [withSeed(sampleTrack(1, { genreKeys: ['流行'], artists: ['A'], bpm: 100 }), 1)];
+  const feedback = [{ ...sampleTrack(10, { genreKeys: ['电子'], artists: ['B'], bpm: 128, mood: '热烈' }), status: 'completed' }];
+  const normal = rec.buildTasteProfile({ seedTracks: seeds, feedback });
+  const strong = rec.buildTasteProfile({ seedTracks: seeds, feedback, completedWeight: 0.7 });
+  assert.ok(strong.genres['电子'] > normal.genres['电子'], 'completedWeight 越大，听完歌曲的风格权重越高');
+
+  const good = { ...sampleTrack(101, { genreKeys: ['流行'], artists: ['A'], bpm: 100 }), source: { simiScore: 0.2, paths: 1 } };
+  const s = rec.scoreCandidate(good, normal, [], { tasteWeight: 0.6, sourceWeight: 0.4 });
+  const expect = Math.round(Math.min(1, 0.6 * s.taste + 0.4 * s.source) * 100) / 100;
+  assert.equal(s.score, expect);
+  const defaultScore = rec.scoreCandidate(good, normal, []).score;
+  assert.ok(s.score > defaultScore, '风格匹配高而来源分低的候选在蒸馏权重下得分更高');
+});
+
+test('selectDailyTracks：长歌单使用更宽的多样性上限', () => {
+  const candidates = [];
+  for (let a = 0; a < 20; a++) {
+    for (let i = 0; i < 4; i++) {
+      const id = 5000 + a * 10 + i;
+      candidates.push({
+        ...sampleTrack(id, {
+          artists: ['长单歌手' + a],
+          genreKeys: ['曲风' + (a % 6)],
+          mood: ['治愈', '热烈', '力量', '静谧'][a % 4],
+          score: 0.92 - a * 0.01 - i * 0.003,
+        }),
+      });
+    }
+  }
+  const picked = rec.selectDailyTracks(candidates, { limit: 50, maxPerArtist: 3, maxPerGenre: 10, maxPerMood: 18, seed: '2026-12-31#distill#7#1' });
+  assert.equal(picked.length, 50);
+  assert.equal(new Set(picked.map((p) => p.id)).size, 50);
+  const byArtist = {};
+  const byGenre = {};
+  const byMood = {};
+  for (const p of picked) {
+    byArtist[p.artists[0]] = (byArtist[p.artists[0]] || 0) + 1;
+    byGenre[p.genreKeys[0]] = (byGenre[p.genreKeys[0]] || 0) + 1;
+    byMood[p.mood] = (byMood[p.mood] || 0) + 1;
+  }
+  for (const n of Object.values(byArtist)) assert.ok(n <= 3, '同歌手最多 3 首，实际 ' + n);
+  for (const n of Object.values(byGenre)) assert.ok(n <= 10, '同曲风最多 10 首，实际 ' + n);
+  for (const n of Object.values(byMood)) assert.ok(n <= 18, '同氛围最多 18 首，实际 ' + n);
+});
+
+test('countValidSessions：只统计至少听过 1 首的会话，兼容旧记录并按日期#批次去重', () => {
+  const sessions = [
+    // 旧版会话没有 played 字段：total - pending - unavailable > 0 视为有效
+    { date: '2026-12-01', batchNo: 1, total: 20, completed: 2, partial: 0, short: 0, skipped: 0, unavailable: 0, pending: 18 },
+    { date: '2026-12-01', batchNo: 1, total: 20, completed: 2, pending: 18 }, // 重复批次
+    { date: '2026-12-02', batchNo: 1, total: 20, played: 0, pending: 20 }, // 一首没听
+    { date: '2026-12-03', batchNo: 2, total: 20, played: 3 },
+    { date: '2026-12-04', batchNo: 1, total: 20, played: 1, unavailable: 2, pending: 10 },
+    null,
+  ];
+  assert.equal(rec.countValidSessions(sessions), 3);
+  assert.equal(rec.countValidSessions([]), 0);
+  assert.equal(rec.sessionPlayedCount({ total: 20, pending: 5, unavailable: 3 }), 12);
+  assert.equal(rec.sessionPlayedCount(null), 0);
+});
+
+test('distillState：达到门槛可生成，每再完成 threshold 次自动触发，改门槛后重新计算', () => {
+  const make = (n) => Array.from({ length: n }, (_, i) => ({ date: `2026-12-${String((i % 28) + 1).padStart(2, '0')}`, batchNo: Math.floor(i / 28) + 1, played: 2 }));
+  const cfg = { threshold: 7, length: 50, lastMilestone: 0, playlists: [] };
+  const s6 = rec.distillState({ sessions: make(6), distill: cfg });
+  assert.equal(s6.completedSessions, 6);
+  assert.equal(s6.canGenerate, false);
+  assert.equal(s6.remaining, 1);
+  assert.equal(s6.pendingAuto, false);
+  assert.equal(s6.nextMilestone, 7);
+
+  const s7 = rec.distillState({ sessions: make(7), distill: cfg });
+  assert.equal(s7.canGenerate, true);
+  assert.equal(s7.pendingAuto, true);
+  assert.equal(s7.remaining, 0);
+
+  const done7 = { ...cfg, lastMilestone: 7 };
+  const after = rec.distillState({ sessions: make(7), distill: done7 });
+  assert.equal(after.pendingAuto, false, '第 7 次生成完成后不应再次自动触发');
+  assert.equal(after.canGenerate, true, '已达标用户仍可手动重新蒸馏');
+  assert.equal(after.remaining, 7);
+  assert.equal(after.nextMilestone, 14);
+
+  const s14 = rec.distillState({ sessions: make(14), distill: done7 });
+  assert.equal(s14.pendingAuto, true);
+  assert.equal(s14.milestonesReached, 2);
+  assert.equal(s14.remaining, 0);
+
+  // 门槛改为 5：上次生成在 7 次，下一里程碑为 10
+  const changed = rec.distillState({ sessions: make(8), distill: { ...done7, threshold: 5 } });
+  assert.equal(changed.pendingAuto, false);
+  assert.equal(changed.nextMilestone, 10);
+  assert.equal(changed.remaining, 2);
+  assert.equal(changed.canGenerate, true);
+
+  const small = rec.distillState({ sessions: make(2), distill: { ...cfg, threshold: 3 } });
+  assert.equal(small.canGenerate, false);
+  assert.equal(small.remaining, 1);
+});
+
+test('normalizeDistillConfig / buildDistillTitle：非法设置回退默认值并限制标题长度', () => {
+  assert.deepEqual(rec.normalizeDistillConfig({}), { threshold: 7, length: 50 });
+  assert.deepEqual(rec.normalizeDistillConfig({ threshold: 1, length: 999 }), { threshold: 2, length: 150 });
+  assert.deepEqual(rec.normalizeDistillConfig({ threshold: 5, length: 30 }), { threshold: 5, length: 30 });
+  const title = rec.buildDistillTitle({ topGenres: [{ name: '流行' }, { name: '国风' }], topMood: '治愈' }, '2026-12-31');
+  assert.equal(title, '风格蒸馏 · 流行 / 国风 · 治愈 · 2026-12-31');
+  assert.ok(title.length <= 40);
+  assert.equal(rec.buildDistillTitle({}, ''), '风格蒸馏 · 我的风格');
+});
+
+test('Store：distill 设置与长歌单持久化、只留最近 5 份、退出登录不丢失', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'studio-distill-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'studio-config.json'), JSON.stringify({ cookie: 'MUSIC_U=abc', profile: { uid: 1 } }), 'utf8');
+    const store = new Store(dir);
+    assert.deepEqual(store.distill, { threshold: 7, length: 50, lastMilestone: 0, playlists: [] });
+
+    const mk = (no) => ({ id: 'distill-' + no, title: '长歌单 ' + no, tracks: [{ id: no }], createdAt: no });
+    const playlists = [1, 2, 3, 4, 5, 6].map(mk);
+    store.setDistill({ threshold: 5, length: 30, lastMilestone: 10, playlists });
+    const reloaded = new Store(dir);
+    assert.equal(reloaded.distill.threshold, 5);
+    assert.equal(reloaded.distill.length, 30);
+    assert.equal(reloaded.distill.lastMilestone, 10);
+    assert.equal(reloaded.distill.playlists.length, 5, '最多保留最近 5 份长歌单');
+    assert.equal(reloaded.distill.playlists[0].id, 'distill-1');
+    // 非法设置回退默认值
+    reloaded.setDistill({ threshold: 'abc', length: -1, lastMilestone: -5, playlists: [{ id: 'bad' }] });
+    assert.deepEqual(reloaded.distill, { threshold: 7, length: 50, lastMilestone: 0, playlists: [] });
+    // 退出登录只清凭证，不清蒸馏结果
+    reloaded.setDistill({ threshold: 7, length: 50, lastMilestone: 7, playlists: [mk(1)] });
+    reloaded.clearSession();
+    assert.equal(reloaded.loggedIn, false);
+    assert.equal(reloaded.distill.playlists.length, 1);
+    assert.equal(reloaded.distill.lastMilestone, 7);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

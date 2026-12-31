@@ -4,7 +4,7 @@
 
 | 版本 | 是否接收安全修复 |
 |---|---|
-| 1.3.x | ✅ |
+| 1.4.x | ✅ |
 
 ## 报告漏洞
 
@@ -21,7 +21,7 @@
 ## 安全设计要点
 
 - `renderer/` 设置了严格 CSP，禁止外部脚本与网络直连（`connect-src 'none'`）；`media-src` 仅放行 `https: http: blob:`，用于内置播放器加载网易云歌曲音频流，不开放脚本或数据接口。
-- 每日推荐的听歌记录与跳过原因只写入本机 `studio-config.json`，不会上传；「退出登录」只清除 Cookie 与账号资料，如需清除听歌学习数据可删除该文件。
+- 每日推荐的听歌记录、跳过原因，以及风格蒸馏设置与生成的长歌单只写入本机 `studio-config.json`（`daily`、`recommend`、`distill` 字段），不会上传；「退出登录」只清除 Cookie 与账号资料，如需清除听歌学习数据可删除该文件。
 - `contextIsolation: true`、`nodeIntegration: false`，仅通过 `preload.js` 暴露白名单 IPC 通道。
 - 文件打开/导出路径限制在应用导出目录（`文档/NeteasePlaylistStudio`）内。
 - 登录 Cookie 只保存在本机用户目录（`%APPDATA%/NeteasePlaylistStudio/studio-config.json`），不会写入日志或发送到第三方。

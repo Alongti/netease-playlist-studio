@@ -388,20 +388,14 @@ function registerIpc({ store, getApiPort, getWindow }) {
     return parts.join('；');
   };
 
-  const buildDailySession = async (cookie, { excludeIds = [], batchNo = 1 } = {}) => {
-    const today = recommend.localDateStr();
-    const recStore = store.recommend;
-    const feedback = recStore.feedback || [];
-    const prevIds = new Set((excludeIds || []).map(Number));
-
-    send('daily:progress', { stage: 'seeds', done: 0, total: 1, text: '正在读取最近播放记录…' });
+  /** 读取每日推荐 / 风格蒸馏共用的基准：最近播放，太少时退回「我喜欢的音乐」 */
+  const loadSeedPool = async (cookie) => {
     let recent = [];
     try {
       recent = await netease.recentSongs(cookie, 100);
     } catch (e) {
       recent = [];
     }
-    const recentIds = new Set(recent.map((t) => t.id));
     let seedPool = recent.slice(0, 30);
     let seedSource = '最近播放';
     if (seedPool.length < 5) {
@@ -425,6 +419,18 @@ function registerIpc({ store, getApiPort, getWindow }) {
         /* 忽略，继续用已有的种子 */
       }
     }
+    return { recent, seedPool, seedSource };
+  };
+
+  const buildDailySession = async (cookie, { excludeIds = [], batchNo = 1 } = {}) => {
+    const today = recommend.localDateStr();
+    const recStore = store.recommend;
+    const feedback = recStore.feedback || [];
+    const prevIds = new Set((excludeIds || []).map(Number));
+
+    send('daily:progress', { stage: 'seeds', done: 0, total: 1, text: '正在读取最近播放记录…' });
+    const { recent, seedPool, seedSource } = await loadSeedPool(cookie);
+    const recentIds = new Set(recent.map((t) => t.id));
     if (!seedPool.length) throw new Error('最近播放和「我喜欢的音乐」都是空的，先去网易云听几首歌再来吧');
 
     const seedTop = seedPool.slice(0, 20).map((track, idx) => ({ track, weight: Math.round((1 - idx * 0.03) * 100) / 100 }));
@@ -681,6 +687,7 @@ function registerIpc({ store, getApiPort, getWindow }) {
         skipped: summary.skipped,
         unavailable: summary.unavailable,
         pending: summary.pending,
+        played: summary.played,
         avgRatio: summary.avgRatio,
         at: Date.now(),
       });
@@ -694,7 +701,24 @@ function registerIpc({ store, getApiPort, getWindow }) {
       daily.profileSnapshot.positiveCount = rec.feedback.filter((f) => f.status === 'completed' || f.status === 'partial').length;
     }
     store.setDaily(daily);
-    return { summary, daily, profile: daily.profileSnapshot || null, ...dailyMeta() };
+    // 达到门槛（含每再满 threshold 次）时自动在后台蒸馏一份长歌单
+    let distillAuto = { autoStarted: false };
+    try {
+      const recAfter = store.recommend;
+      const st = recommend.distillState({ sessions: recAfter.sessions, distill: store.distill });
+      if (st.pendingAuto && store.loggedIn) {
+        if (!distillJob) {
+          const job = runDistillJob(store.cookie, { auto: true });
+          if (job && typeof job.catch === 'function') job.catch(() => {});
+          distillAuto = { autoStarted: true };
+        } else {
+          distillAuto = { autoStarted: false, autoPending: true };
+        }
+      }
+    } catch {
+      /* 自动蒸馏失败不影响听歌总结 */
+    }
+    return { summary, daily, profile: daily.profileSnapshot || null, distill: distillAuto, ...dailyMeta() };
   });
 
   handle('daily:feedback', async ({ trackId, confirmed = true, reasons = [], note = '' } = {}) => {
@@ -740,6 +764,333 @@ function registerIpc({ store, getApiPort, getWindow }) {
     }
     store.setDaily(daily);
     return { ok: true, trackId: track.id, feedback: track.feedback, profile: daily.profileSnapshot || null, feedbackCount: rec.feedback.length };
+  });
+
+  // ---------------- 风格蒸馏 · 长歌单 ----------------
+  let distillJob = null;
+  let distillProgress = null;
+  let distillError = '';
+
+  const distillPayload = (overrides = {}) => {
+    const rec = store.recommend;
+    const dis = store.distill;
+    const st = recommend.distillState({
+      sessions: rec.sessions,
+      distill: dis,
+      generating: overrides.generating !== undefined ? overrides.generating : Boolean(distillJob),
+      progress: distillProgress,
+      error: distillError,
+    });
+    return {
+      ...st,
+      feedbackCount: rec.feedback.length,
+      positiveCount: rec.feedback.filter((f) => f.status === 'completed' || f.status === 'partial').length,
+      playlists: dis.playlists,
+      configOptions: {
+        thresholds: recommend.DISTILL_THRESHOLD_OPTIONS,
+        lengths: recommend.DISTILL_LENGTH_OPTIONS,
+      },
+    };
+  };
+
+  const distillReasonText = (source, track, profileSnap) => {
+    const parts = [];
+    const mainGenre = (track.genreKeys && track.genreKeys[0]) || (profileSnap.topGenres && profileSnap.topGenres[0] && profileSnap.topGenres[0].name) || '';
+    if (mainGenre) parts.push(`契合蒸馏出的「${mainGenre}」风格`);
+    if (source.simiSeedName) parts.push(`与你常听的《${source.simiSeedName}》相似`);
+    if (source.fromArtist && source.artistName) parts.push(`常听歌手 ${source.artistName} 的热门歌曲`);
+    if (source.fromRecommend) parts.push(source.recommendReason ? `网易云每日推荐 · ${source.recommendReason}` : '来自网易云每日推荐');
+    else if (source.fromFm) parts.push('来自私人 FM');
+    if (parts.length === 1) parts.push('匹配合成后的口味画像');
+    return parts.join('；');
+  };
+
+  /**
+   * 风格蒸馏：把多天的听歌与跳过反馈沉淀成稳定风格，再生成一份长歌单。
+   * 候选来自：风格锚点（最近播放 + 历史听完/听了一段）的相似歌曲、常听歌手热门歌曲、网易云每日推荐、私人 FM；
+   * 排除最近播放过、历史每日推荐里出现过的歌，以及上一份长歌单的曲目。
+   */
+  const buildDistillPlaylist = async (cookie, { completedSessions = 0, threshold = 7, length = 50, playlistNo = 1 } = {}) => {
+    const today = recommend.localDateStr();
+    const recStore = store.recommend;
+    const feedback = recStore.feedback || [];
+    const prevPlaylists = store.distill.playlists || [];
+    const prevIds = new Set(((prevPlaylists[0] && prevPlaylists[0].tracks) || []).map((t) => Number(t.id)));
+    const targetLen = Math.max(10, Math.min(150, Number(length) || 50));
+
+    send('distill:progress', { stage: 'seeds', done: 0, total: 1, text: '正在读取最近播放与历史听歌反馈…' });
+    const { recent, seedPool, seedSource } = await loadSeedPool(cookie);
+    const recentIds = new Set(recent.map((t) => Number(t.id)));
+    const feedbackIds = new Set(feedback.map((f) => Number(f.trackId)));
+    const seedTop = seedPool.slice(0, 20).map((track, idx) => ({ track, weight: Math.round((1 - idx * 0.03) * 100) / 100 }));
+    if (!seedTop.length && !feedback.some((f) => f.status === 'completed' || f.status === 'partial')) {
+      throw new Error('还没有足够的听歌记录：先听几首歌并完成每日推荐再来蒸馏');
+    }
+
+    // 风格锚点：最近播放 + 历史听完 / 听了一段（按权重合并去重）
+    const anchorMap = new Map();
+    const addAnchor = (id, name, weight) => {
+      const n = Number(id);
+      if (!(n > 0) || !name) return;
+      const prev = anchorMap.get(n);
+      if (!prev || weight > prev.weight) anchorMap.set(n, { id: n, name, weight });
+    };
+    for (const s of seedTop.slice(0, 18)) addAnchor(s.track.id, s.track.name, s.weight);
+    for (const f of feedback) {
+      if (f.status === 'completed') addAnchor(f.trackId, f.name, 0.85);
+      else if (f.status === 'partial') addAnchor(f.trackId, f.name, 0.35);
+    }
+    const anchors = [...anchorMap.values()].sort((a, b) => b.weight - a.weight).slice(0, 24);
+
+    // 先分析基准种子的曲风 / BPM，构建长期风格画像
+    let seedFeatures = [];
+    if (seedTop.length) {
+      const seedIds = seedTop.map((s) => s.track.id);
+      send('distill:progress', { stage: 'meta', done: 0, total: seedIds.length, text: '正在分析你的听歌基准…' });
+      await fetchWikiBatch(seedIds, cookie, (done, total) => {
+        send('distill:progress', { stage: 'meta', done, total: Math.max(total, 1), text: `正在分析基准歌曲曲风 / BPM（${done}/${total}）` });
+      });
+      let seedYears = {};
+      try { seedYears = await netease.songYearMap(seedIds, cookie); } catch { seedYears = {}; }
+      seedFeatures = seedTop.map(({ track, weight }) => ({
+        ...recommend.toFeatureTrack(track, { ...wikiOf(track.id), year: seedYears[String(track.id)] || null }),
+        weight,
+      }));
+    }
+    const profile = recommend.buildTasteProfile({ seedTracks: seedFeatures, feedback, completedWeight: 0.7, partialWeight: 0.25 });
+    const profileSnap = { ...recommend.summarizeProfile(profile, feedback), seedSource, recentCount: recent.length };
+
+    // 候选池
+    const cand = new Map();
+    const addCand = (song, patch = {}) => {
+      const id = Number(song && song.id);
+      if (!(id > 0) || !song.name) return;
+      if (recentIds.has(id) || feedbackIds.has(id) || prevIds.has(id)) return;
+      if (song.durationMs && song.durationMs < 30000) return;
+      let entry = cand.get(id);
+      if (!entry) {
+        entry = {
+          track: { ...song },
+          source: { simiScore: 0, simiSeedName: '', fromRecommend: false, recommendReason: '', fromFm: false, fromArtist: false, artistName: '', kinds: {} },
+        };
+        cand.set(id, entry);
+      } else {
+        if (!entry.track.coverUrl && song.coverUrl) entry.track.coverUrl = song.coverUrl;
+        if (!entry.track.publishTime && song.publishTime) entry.track.publishTime = song.publishTime;
+      }
+      const s = entry.source;
+      if (patch.simiScore) {
+        if (patch.simiScore > s.simiScore) {
+          s.simiScore = patch.simiScore;
+          s.simiSeedName = patch.simiSeedName || s.simiSeedName;
+        }
+        s.kinds.simi = true;
+      }
+      if (patch.fromRecommend) {
+        s.fromRecommend = true;
+        s.kinds.recommend = true;
+        if (patch.recommendReason) s.recommendReason = patch.recommendReason;
+      }
+      if (patch.fromFm) {
+        s.fromFm = true;
+        s.kinds.fm = true;
+      }
+      if (patch.fromArtist) {
+        s.fromArtist = true;
+        if (patch.artistName) s.artistName = patch.artistName;
+        s.kinds.artist = true;
+      }
+    };
+
+    const baseTotal = Math.max(1, anchors.length) + 2;
+    send('distill:progress', { stage: 'candidates', done: 0, total: baseTotal, text: `正在从 ${anchors.length} 首风格锚点匹配相似歌曲…` });
+    let simiDone = 0;
+    await runPool(anchors, 4, async (anchor) => {
+      try {
+        const songs = await netease.similarSongs(anchor.id, cookie);
+        songs.forEach((s, idx) => {
+          const simiScore = Math.min(1, anchor.weight * Math.max(0.35, 1 - 0.1 * idx));
+          addCand(s, { simiScore, simiSeedName: anchor.name });
+        });
+      } catch {
+        /* 单首锚点失败不影响整体 */
+      }
+      simiDone += 1;
+      if (simiDone % 2 === 0 || simiDone === anchors.length) {
+        send('distill:progress', { stage: 'candidates', done: simiDone, total: baseTotal, text: `正在匹配相似歌曲（${simiDone}/${anchors.length}）` });
+      }
+    });
+    try {
+      const recSongs = await netease.recommendSongs(cookie);
+      for (const s of recSongs) addCand(s, { fromRecommend: true, recommendReason: s.recommendReason || '' });
+    } catch {
+      /* 每日推荐接口失败时只依赖其他来源 */
+    }
+    try {
+      const fmSongs = await netease.personalFm(cookie);
+      for (const s of fmSongs) addCand(s, { fromFm: true });
+    } catch {
+      /* 私人 FM 失败可忽略 */
+    }
+    send('distill:progress', { stage: 'candidates', done: baseTotal, total: baseTotal, text: '正在补充常听歌手的热门歌曲…' });
+
+    const topArtists = (profileSnap.topArtists || []).slice(0, 4).filter((a) => a && a.name);
+    if (topArtists.length) {
+      let artistDone = 0;
+      await runPool(topArtists, 2, async (a) => {
+        try {
+          const found = await netease.searchArtists(a.name, { limit: 1, cookie });
+          const hit = found && found[0];
+          if (hit && hit.id > 0) {
+            const top = await netease.artistHotSongs(hit.id, cookie);
+            for (const s of (top.songs || []).slice(0, 30)) addCand(s, { fromArtist: true, artistName: a.name });
+          }
+        } catch {
+          /* 歌手热门失败不影响整体 */
+        }
+        artistDone += 1;
+        send('distill:progress', { stage: 'candidates', done: baseTotal, total: baseTotal + topArtists.length, text: `正在查看常听歌手的热门歌曲（${artistDone}/${topArtists.length}）` });
+      });
+    }
+
+    const poolCap = Math.min(150, Math.max(110, targetLen * 2 + 10));
+    const pool = [...cand.values()]
+      .map((c) => ({ ...c, pre: recommend.sourceScore({ ...c.source, paths: Object.keys(c.source.kinds).length }) }))
+      .sort((a, b) => b.pre - a.pre)
+      .slice(0, poolCap);
+    if (!pool.length) throw new Error('没有找到足够的新候选歌曲，请稍后再试');
+
+    const metaIds = [...new Set(pool.map((p) => p.track.id))];
+    send('distill:progress', { stage: 'meta', done: 0, total: metaIds.length, text: '正在分析候选歌曲的曲风 / 标签 / BPM…' });
+    await fetchWikiBatch(metaIds, cookie, (done, total) => {
+      send('distill:progress', { stage: 'meta', done, total: Math.max(total, 1), text: `正在分析候选歌曲（${done}/${total}）` });
+    });
+    let years = {};
+    try { years = await netease.songYearMap(metaIds, cookie); } catch { years = {}; }
+
+    send('distill:progress', { stage: 'scoring', done: 0, total: 1, text: `正在按蒸馏风格打分并挑选 ${targetLen} 首…` });
+    const scored = pool.map((p) => {
+      const ft = recommend.toFeatureTrack(p.track, { ...wikiOf(p.track.id), year: years[String(p.track.id)] || null });
+      const source = { ...p.source, paths: Object.keys(p.source.kinds).length };
+      const sc = recommend.scoreCandidate({ ...ft, source }, profile, feedback, { tasteWeight: 0.6, sourceWeight: 0.4 });
+      return { ...ft, score: sc.score, scoreParts: sc, reasonText: distillReasonText(p.source, ft, profileSnap) };
+    });
+    const maxPerGenre = Math.max(8, Math.round(targetLen * 0.2));
+    const maxPerMood = Math.max(14, Math.round(targetLen * 0.34));
+    const picked = recommend.selectDailyTracks(scored, {
+      limit: targetLen,
+      seed: `${today}#distill#${completedSessions}#${playlistNo}`,
+      maxPerArtist: 3,
+      maxPerGenre,
+      maxPerMood,
+    });
+    if (!picked.length) throw new Error('蒸馏评分结果为空，请稍后再试');
+
+    const tracks = picked.map((t, idx) => ({
+      index: idx + 1,
+      id: t.id,
+      name: t.name,
+      artists: t.artists,
+      album: t.album,
+      durationMs: t.durationMs,
+      coverUrl: t.coverUrl || '',
+      genres: t.genres,
+      genreKeys: t.genreKeys,
+      tags: t.tags,
+      languages: t.languages,
+      bpm: t.bpm,
+      year: t.year,
+      energy: t.energy,
+      valence: t.valence,
+      mood: t.mood,
+      reason: t.reasonText,
+      score: Math.round(Number(t.score) * 100),
+    }));
+    const createdAt = Date.now();
+    const playlist = {
+      id: `distill-${createdAt}`,
+      date: today,
+      createdAt,
+      playlistNo,
+      milestone: completedSessions,
+      completedSessions,
+      threshold,
+      length: tracks.length,
+      requestedLength: targetLen,
+      seedSource,
+      seedCount: seedFeatures.length,
+      recentCount: recent.length,
+      feedbackCount: feedback.length,
+      title: recommend.buildDistillTitle(profileSnap, today),
+      profileSnapshot: profileSnap,
+      tracks,
+    };
+    send('distill:progress', { stage: 'done', done: 1, total: 1, text: `${tracks.length} 首风格长歌单已蒸馏完成` });
+    return playlist;
+  };
+
+  /**
+   * 生成一份长歌单（手动或自动）。开始时先把 lastMilestone 记为当前有效次数，避免 daily:summary 重复触发；
+   * 失败则回滚，用户可在「风格蒸馏」页重试。
+   */
+  const runDistillJob = (cookie, { auto = false } = {}) => {
+    if (distillJob) return distillJob;
+    const cur = store.distill;
+    const st = recommend.distillState({ sessions: store.recommend.sessions, distill: cur });
+    if (!st.canGenerate) {
+      return Promise.reject(new Error(`还差 ${st.remaining} 次每日推荐听歌蒸馏，达到 ${st.threshold} 次后才能生成`));
+    }
+    const prevMilestone = cur.lastMilestone;
+    const playlistNo = cur.playlists.length + 1;
+    store.setDistill({ ...cur, lastMilestone: st.completedSessions });
+    distillError = '';
+    distillProgress = { stage: 'seeds', done: 0, total: 1, text: auto ? '已累计足够次数，正在自动蒸馏风格长歌单…' : '正在蒸馏风格长歌单…' };
+    distillJob = (async () => {
+      try {
+        const playlist = await buildDistillPlaylist(cookie, {
+          completedSessions: st.completedSessions,
+          threshold: st.threshold,
+          length: st.length,
+          playlistNo,
+        });
+        const now = store.distill;
+        store.setDistill({ ...now, lastMilestone: st.completedSessions, playlists: [playlist, ...now.playlists].slice(0, 5) });
+        distillProgress = null;
+        distillError = '';
+        const payload = distillPayload({ generating: false });
+        send('distill:done', { auto, playlist, state: payload });
+        return payload;
+      } catch (e) {
+        const now = store.distill;
+        if (now.lastMilestone === st.completedSessions) store.setDistill({ ...now, lastMilestone: prevMilestone });
+        distillError = (e && e.message) || String(e);
+        distillProgress = null;
+        send('distill:error', { message: distillError, auto });
+        throw e;
+      } finally {
+        distillJob = null;
+      }
+    })();
+    return distillJob;
+  };
+
+  handle('distill:state', async () => distillPayload());
+
+  handle('distill:config', async ({ threshold, length } = {}) => {
+    const cur = store.distill;
+    const next = { ...cur };
+    if (threshold !== undefined) next.threshold = Number(threshold);
+    if (length !== undefined) next.length = Number(length);
+    const cfg = recommend.normalizeDistillConfig(next);
+    next.threshold = cfg.threshold;
+    next.length = cfg.length;
+    store.setDistill(next);
+    return distillPayload();
+  });
+
+  handle('distill:generate', async () => {
+    const cookie = requireLogin();
+    return await runDistillJob(cookie, { auto: false });
   });
 
   // ---------------- 内置接口工具箱 ----------------

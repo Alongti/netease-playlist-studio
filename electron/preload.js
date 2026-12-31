@@ -19,6 +19,9 @@ const INVOKE_CHANNELS = new Set([
   'daily:event',
   'daily:summary',
   'daily:feedback',
+  'distill:state',
+  'distill:config',
+  'distill:generate',
   'playlist:create',
   'playlist:delete',
   'refactor:run',
@@ -36,7 +39,7 @@ const INVOKE_CHANNELS = new Set([
   'shell:openExternal',
 ]);
 
-const EVENT_CHANNELS = new Set(['classify:progress', 'playlist:progress', 'sequence:progress', 'daily:progress', 'task:log']);
+const EVENT_CHANNELS = new Set(['classify:progress', 'playlist:progress', 'sequence:progress', 'daily:progress', 'distill:progress', 'distill:done', 'distill:error', 'task:log']);
 
 contextBridge.exposeInMainWorld('studio', {
   /** @param {string} channel @param {any} payload */
