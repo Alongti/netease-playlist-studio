@@ -325,6 +325,102 @@ async function toplist(cookie = '') {
   }));
 }
 
+/**
+ * 最近播放的歌曲（/record/recent/song，实测固定返回最多 300 条，已按 playTime 倒序）。
+ * @returns {Promise<Array>} 归一化歌曲 + playTime，按播放时间倒序
+ */
+async function recentSongs(cookie, limit = 100) {
+  requireCookie(cookie);
+  const j = await apiGet('/record/recent/song', { limit: 100 }, cookie);
+  if (j.code !== 200 || !j.data || !Array.isArray(j.data.list)) {
+    throw new NeteaseError('获取最近播放记录失败：' + (j.message || j.msg || j.code), j.code);
+  }
+  const lim = Math.max(1, Number(limit) || 100);
+  const out = [];
+  for (const item of j.data.list) {
+    if (!item) continue;
+    if (item.resourceType && item.resourceType !== 'SONG') continue;
+    const raw = item.data || item.song || item;
+    const t = normalizeSong(raw, { id: item.resourceId });
+    if (!(t.id > 0) || !t.name) continue;
+    out.push({ ...t, playTime: Number(item.playTime) || 0 });
+  }
+  out.sort((a, b) => b.playTime - a.playTime);
+  return out.slice(0, lim);
+}
+
+/** 相似歌曲（/simi/song，实测每首种子最多返回 5 首） */
+async function similarSongs(id, cookie = '') {
+  const sid = Number(id);
+  if (!(sid > 0)) return [];
+  const j = await apiGet('/simi/song', { id: sid, limit: 50 }, cookie);
+  if (j.code !== 200 || !Array.isArray(j.songs)) return [];
+  return j.songs.map((s) => normalizeSong(s)).filter((t) => t.id > 0 && t.name);
+}
+
+/** 网易云每日推荐歌曲（/recommend/songs，约 30 首，带 recommendReason） */
+async function recommendSongs(cookie) {
+  requireCookie(cookie);
+  const j = await apiGet('/recommend/songs', {}, cookie);
+  if (j.code !== 200 || !j.data || !Array.isArray(j.data.dailySongs)) {
+    throw new NeteaseError('获取每日推荐失败：' + (j.message || j.msg || j.code), j.code);
+  }
+  return j.data.dailySongs
+    .map((s) => ({ ...normalizeSong(s), recommendReason: s.recommendReason || s.reason || '' }))
+    .filter((t) => t.id > 0 && t.name);
+}
+
+/** 私人 FM（/personal_fm，未登录也可偶尔取到几首，作为候选补充） */
+async function personalFm(cookie = '') {
+  try {
+    const j = await apiGet('/personal_fm', {}, cookie);
+    const list = Array.isArray(j.data) ? j.data : [];
+    return list.map((s) => normalizeSong(s)).filter((t) => t.id > 0 && t.name);
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * 获取歌曲播放链接。
+ * 实测 /song/url/v1 容易触发 -460 风控，优先走 /song/url，失败再降级尝试 v1。
+ * 返回 { url, br, size, type, fee, trial } 或 { url:'', unavailable:true, error }。
+ */
+async function songUrl(id, cookie = '', br = 128000) {
+  const sid = Number(id);
+  if (!(sid > 0)) return { url: '', unavailable: true, error: '歌曲 ID 不合法' };
+  const attempts = [
+    ['/song/url', { id: sid, br }],
+    ['/song/url/v1', { id: sid, level: 'standard' }],
+  ];
+  let lastErr = '';
+  for (const [route, params] of attempts) {
+    try {
+      const j = await apiGet(route, params, cookie);
+      const item = Array.isArray(j.data) ? j.data[0] : null;
+      if (item && item.url) {
+        return {
+          url: String(item.url),
+          br: Number(item.br) || 0,
+          size: Number(item.size) || 0,
+          type: String(item.type || ''),
+          fee: Number(item.fee) || 0,
+          trial: Boolean(item.freeTrialInfo),
+        };
+      }
+      lastErr = (j && (j.message || j.msg)) || '';
+      if (Number(j && j.code) === 200) {
+        lastErr = '这首歌暂时没有可用的播放链接（可能需要 VIP 或无版权）';
+        break;
+      }
+      lastErr = lastErr || ('接口返回 code=' + (j && j.code));
+    } catch (e) {
+      lastErr = (e && e.message) || String(e);
+    }
+  }
+  return { url: '', unavailable: true, error: lastErr || '没有可用的播放链接' };
+}
+
 module.exports = {
   get API_BASE() { return API_BASE; },
   setApiBase(base) { API_BASE = base; },
@@ -348,4 +444,9 @@ module.exports = {
   searchArtists,
   artistHotSongs,
   toplist,
+  recentSongs,
+  similarSongs,
+  recommendSongs,
+  personalFm,
+  songUrl,
 };
