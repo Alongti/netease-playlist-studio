@@ -33,7 +33,7 @@
 | 应用内自动更新 | `update:state` / `update:check` / `update:download` / `update:install` | `electron/updater.js`（electron-updater，更新源为 GitHub Releases 的 `latest.yml`）；事件 `update:status` 推送状态与下载进度 |
 | 平台与外观 | `platforms:list` / `platform:setActive` / `theme:get` / `theme:set` | `electron/platforms.js`（平台注册表、主题规范化）+ `Store.platforms / theme`；`html[data-platform]` 驱动整套 CSS 变量 |
 | 音乐库 · 本地与在线 | `local:pickFolders` / `local:addFolder` / `local:removeFolder` / `local:scan` / `local:library` / `local:showFile` / `player:qualities` / `player:url` / `player:lyric` | `electron/local-library.js` + `electron/audio-tags.js` + `electron/decoders.js` + 各平台解码器（`ncm.js` / `qmc.js` / `kgm.js` / `kwm.js` / `xm.js` / `tm.js`）+ `electron/lyrics.js` + `electron/netease.js`（`songUrl(id, cookie, quality)`、`lyric`）；`studio-local://` 协议托管本地音频与封面（加密曲目按 Range 流式解密）；事件 `local:progress` |
-| 账号与同步（预留） | `account:status` / `account:register` / `account:login` | `electron/account.js` 返回预留接口描述；注册 / 登录当前返回 501 |
+| 账号与同步（预留，2.0.1 起界面暂不显示） | `account:status` / `account:register` / `account:login` | `electron/account.js` 返回预留接口描述；注册 / 登录当前返回 501 |
 
 ## 关键设计决策
 
@@ -117,7 +117,7 @@
    - **流式播放**：`main.js` 的 `serveEncryptedTrack` 对任意 `track.encrypted` 或加密后缀生效：解析 `Range`（200 / 206 / 416），`decoders.createDecryptStream` 边读边解密，`Content-Type` 由 `mimeForFormat(header.format)` 给出；header 按 `path + mtime + size + kind` 缓存最多 24 条。`ipc.js` 的 `player:url` 先用 `readDecryptHeader` 校验并返回 `{ qualityLabel: '<KIND> 解码 · <FORMAT>', decoded: true }`。渲染层本地列表格式标签对加密曲目显示 `MFLAC→FLAC` 等（悬停提示由内置解码器实时解密）。
 5. **本地媒体协议**（`electron/main.js`）：`protocol.registerSchemesAsPrivileged([{ scheme: 'studio-local', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }])`，在 `app.whenReady` 后 `protocol.handle('studio-local')`：`track/<id>` 与 `cover/<id>` 仅从 `store.local.tracks` 里按 id 查表得到文件路径，再用 `net.fetch(pathToFileURL(file))` 返回，不接受的 id 或不存在的文件返回 404，无法用来读取任意本地路径。
 6. **统一播放与音质**：`player:qualities` 返回网易云四档音质（`standard 128k / higher 192k / exhigh 320k / lossless 999k`）与本地「源文件」；`player:url` 对 `netease` 调用 `netease.songUrl(id, cookie, quality)`（`/song/url` 按档位 `br`，降级 `/song/url/v1` 按 `level`，返回 `quality / levelLabel / br / trial`），对 `local` 返回 `studio-local://track/<id>`。渲染层切换音质时重新取链接并保留当前播放进度与状态。`player:lyric` 对 `local` 读取同名 `.lrc`，对 `netease` 调用 `/lyric`（原文 + 翻译），统一经 `electron/lyrics.js` 的 `parseLrc` / `buildLyricBundle` 解析为 `{ time, text }` 升序数组；渲染层按 `timeupdate` 高亮当前行、自动滚动并支持点击跳转与翻译对照。
-7. **预留账号体系**（`electron/account.js`）：`accountState()` 返回 `supported: false, reason: 'reserved'`，声明预留通道（`account:status / register / login / logout / sync`）与计划同步字段（`platforms.sessions / theme / daily / recommend / distill / local.folders`）；`account:register / account:login` 当前抛出 501，渲染层在「平台与外观」页禁用对应按钮并展示说明。开放注册时只需在 `ipc.js` 实现这些通道并替换 `account.js` 的实现。
+7. **预留账号体系**（`electron/account.js`）：`accountState()` 返回 `supported: false, reason: 'reserved'`，声明预留通道（`account:status / register / login / logout / sync`）与计划同步字段（`platforms.sessions / theme / daily / recommend / distill / local.folders`）；`account:register / account:login` 当前抛出 501。开放注册时只需在 `ipc.js` 实现这些通道并替换 `account.js` 的实现。为避免过早暴露尚未开放的功能，2.0.1 起「平台与外观」页不再渲染「账号与同步（接口预留）」卡片（`renderer/index.html` 已移除该卡片，`renderer/app.js` 不再调用 `initAccountReserved()`）；后续规划为租用云服务器提供账号体系，用户可选登录并将数据存储到云端，不强制所有用户注册登录，功能上线时再恢复入口。
 
 ### 5. 端口与单实例
 - 应用使用 `app.requestSingleInstanceLock()` 保证只运行一个实例。

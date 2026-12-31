@@ -2765,17 +2765,6 @@ async function saveTheme(patch) {
   } catch (e) { toast(e.message, 'err'); }
 }
 
-async function initAccountReserved() {
-  try {
-    const st = await call('account:status');
-    state.account = st;
-    const desc = $('#account-desc');
-    if (desc && st.reserved) {
-      desc.textContent = `${st.message} 预留通道：${st.reserved.endpoints.join('、')}；计划同步：${st.reserved.syncFields.join('、')}。`;
-    }
-  } catch { /* 预留接口不可用时保持默认文案 */ }
-}
-
 /* ---- 本地曲库 ---- */
 function renderLocalFolders() {
   const box = $('#local-folders');
@@ -3692,7 +3681,6 @@ async function init() {
       if (state.loggedIn) refreshPlaylistSelects();
     }
   } catch {}
-  initAccountReserved();
   libraryEnsureInit().catch(() => {});
   distillEnsureInit();
 }
