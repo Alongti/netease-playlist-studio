@@ -18,7 +18,7 @@ import os
 import shutil
 import sys
 
-VERSION = "1.3.0"
+VERSION = "1.4.0"
 
 if hasattr(sys.stdout, "reconfigure"):
     try:

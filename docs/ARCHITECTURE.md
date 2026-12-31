@@ -22,7 +22,8 @@
 
 | 页面 | 主进程通道 | 核心逻辑 |
 |---|---|---|
-| 每日推荐 · 听歌蒸馏 | `daily:today` / `daily:generate` / `daily:url` / `daily:event` / `daily:summary` / `daily:feedback` | `netease.recentSongs` / `similarSongs` / `recommendSongs` / `personalFm` / `songUrl` + `wikiSummary` + `electron/recommend.js`；播放器与计时在渲染层，事件通过 `daily:progress` 推送进度 |
+| 风格蒸馏 · 长歌单（主页） | `distill:state` / `distill:config` / `distill:generate` | `recommend.distillState` / `countValidSessions` / `buildDistillPlaylist`（`ipc.js`）+ `netease.recentSongs` / `similarSongs` / `recommendSongs` / `personalFm` / `searchArtists` / `artistHotSongs` / `wikiSummary` / `songYearMap` + `electron/recommend.js`；事件 `distill:progress` / `distill:done` / `distill:error` 推送进度与结果 |
+| 每日推荐 · 听歌蒸馏 | `daily:today` / `daily:generate` / `daily:url` / `daily:event` / `daily:summary` / `daily:feedback` | `netease.recentSongs` / `similarSongs` / `recommendSongs` / `personalFm` / `songUrl` + `wikiSummary` + `electron/recommend.js`；播放器与计时在渲染层，事件通过 `daily:progress` 推送进度；`daily:summary` 会把有效会话累计进蒸馏进度并在达标时触发自动长歌单 |
 | 解析与重构 | `refactor:run` | `studio-core refactor`（`python/refactor.py`） |
 | 曲风标签筛选 | `classify:fetch` | `netease.wikiSummary` + `netease.songYearMap`，由 `electron/sequence.js` 的 `estimateFeatures` 估算能量 / 情绪 / 氛围 |
 | 歌单筛选器 | `playlist:get` / `playlist:create` | 渲染层勾选，写入走 weapi |
@@ -67,6 +68,18 @@
 8. **负反馈降权**：`feedbackPenalty` 对每条 `skipped / short` 记录计算：同歌手原因 +0.40、同曲风 +0.28、节奏太快 / 太慢按被跳过歌曲 BPM 比较 +0.18、太吵 / 太安静按候选能量 +0.18、同氛围 +0.14、听腻 / 唱腔针对同歌手 / 同曲风 +0.10；单条上限 0.45；`mood_now` 不产生惩罚；无明确原因时同歌手 +0.16 / 同曲风 +0.04 作为弱信号。
 9. **播放链接**：`netease.songUrl` 先请求 `/song/url`（eapi，`br=128000`），失败或无链接时再降级 `/song/url/v1`；返回空则标记不可播放并自动跳下一首。渲染层经 CSP `media-src` 直接播放 CDN 音频流（不携带 Cookie）。
 
+### 4.3 风格蒸馏与长歌单
+
+「风格蒸馏」是 1.4.0 起的主页：把多天的每日推荐听歌与跳过反馈，累积成一份长期风格长歌单。
+
+1. **有效蒸馏次数**：`countValidSessions(sessions)` 只统计 `played > 0` 的每日推荐会话（旧会话没有 `played` 时用 `total - pending - unavailable` 推算），按 `日期#批次` 去重。只有实际播放过至少 1 首并调用过 `daily:summary` 的批次才计数。
+2. **里程碑**：`distillState` 负责计算 `completedSessions`、`nextMilestone`、`remaining`、`canGenerate`、`pendingAuto`。每达到 `threshold`（默认 7，可选 3 / 5 / 7 / 10）的整数倍即触发自动生成；生成时把 `distill.lastMilestone` 记为当时的有效次数，因此同一里程碑不会重复触发，改动门槛后按新值重新计算。`distill:config` 保存设置；`distill:generate` 手动重新蒸馏；自动触发在 `daily:summary` 写入会话后检查，调用 `runDistillJob(..., { auto: true })` 在后台执行并立即返回，不阻塞听歌总结。任务开始前先持久化 `lastMilestone`，失败时回滚并发送 `distill:error`。
+3. **长期画像**：`buildTasteProfile` 用最近播放前 20 首作种子（权重 1.0 → 约 0.43），并叠加全部历史正向反馈，长歌单模式使用 `completedWeight = 0.7`、`partialWeight = 0.25`，比每日推荐的 0.5 / 0.18 更重视多天沉淀。所有跳过 / 短听记录及其确认原因继续由 `feedbackPenalty` 降权。
+4. **长歌单候选**：锚点 = 最近播放前 18 首 + 历史「听完（0.85）/ 听了一段（0.35）」，按权重取前 24 个去重；每个锚点请求 `/simi/song`。再补充 `/recommend/songs`、`/personal_fm` 以及画像前 4 位常听歌手的 `/search?type=100` + `/artists` 热门歌曲（最多 30 首/人）。排除最近播放 100 首、所有历史每日推荐出现过的歌、上一份长歌单曲目与 < 30 秒音频；按来源分预排取前 `min(150, max(110, 目标长度 × 2 + 10))` 首进入元数据补全（百科标签 + 年份）。
+5. **打分与挑选**：`scoreCandidate` 使用 `tasteWeight 0.6 / sourceWeight 0.4`（风格契合 60% + 来源相似 40% − 历史负反馈惩罚）。`selectDailyTracks` 目标长度 30 / 50 / 80，同歌手 ≤ 3、主曲风 ≤ `max(8, 20%)`、同氛围 ≤ `max(14, 34%)`，候选不足时逐级放宽（歌手 +1、曲风 ×2、氛围 ×2，最后不限）；抖动种子为 `日期#distill#有效次数#第几份`，保证同一输入可复现。
+6. **保存与展示**：长歌单记录（标题由 `buildDistillTitle` 生成，含画像快照、目标长度、实际曲目、推荐理由与匹配度）存到 `distill.playlists`，只保留最近 5 份；渲染层支持历史切换、「重新蒸馏」与「存为网易云歌单」（复用新建歌单流程）。渲染层不加载长歌单音频，仅每日推荐页的 `<audio>` 播放试听。
+7. **存储兼容**：`Store` 在旧配置（没有 `distill` 字段）上回退为默认 `{ threshold: 7, length: 50, lastMilestone: 0, playlists: [] }`；`clearSession()` 仍只清除 Cookie / 账号资料，不清除 `daily / recommend / distill`。
+
 ### 5. 端口与单实例
 - 应用使用 `app.requestSingleInstanceLock()` 保证只运行一个实例。
 - 本地 API 在 3000、3011–3016、3018–3020 中挑选第一个可用端口，只在 `127.0.0.1` 监听。
@@ -80,7 +93,7 @@
 
 | 路径 | 内容 |
 |---|---|
-| `%APPDATA%/NeteasePlaylistStudio/studio-config.json` | 登录 Cookie 与昵称/头像、每日推荐歌单与听歌 / 跳过反馈（`daily`、`recommend` 字段，仅本机） |
+| `%APPDATA%/NeteasePlaylistStudio/studio-config.json` | 登录 Cookie 与昵称/头像、每日推荐歌单与听歌 / 跳过反馈、风格蒸馏设置与历史长歌单（`daily`、`recommend`、`distill` 字段，仅本机） |
 | `文档/NeteasePlaylistStudio/重构报告/<时间戳>/` | `report.md`、`analysis.csv`、`restructured_plan.json` |
 | `文档/NeteasePlaylistStudio/风格分组报告/<时间戳>/` | `歌单风格分组.html`、`歌单风格分组.md`、`_state/` |
 | `文档/NeteasePlaylistStudio/衔接排序/<时间戳>/` | `sequence_report.md`、`sequence.csv`、`sequence_plan.json`、`sequence_input.json` |
@@ -89,7 +102,7 @@
 
 - `tests/util.test.js`：Cookie 规范化、歌单输入解析、歌曲百科解析、weapi 输出格式。
 - `tests/sequence.test.js`：能量 / 情绪 / 氛围估算、年份换算、衔接特征记录整理。
-- `tests/recommend.test.js`：播放行为分类、画像蒸馏、正负反馈降权、候选打分、多样性挑选、原因归纳、听歌总结与 Store 持久化 / 旧配置兼容。
+- `tests/recommend.test.js`：播放行为分类、画像蒸馏、正负反馈降权、候选打分、多样性挑选、跳过原因归纳、听歌总结、有效会话统计、蒸馏里程碑与自动触发状态、配置校验、Store 持久化（`daily / recommend / distill`）与旧配置兼容。
 - `tests/test_python_core.py`：`studio-core` 的 `version` 与 `style-report` 端到端测试。
 - `tests/test_sequence.py`：衔接排序的 8 种模式、距离计算、建议文案与输出文件。
 - 冒烟测试：设置 `STUDIO_SMOKE=1` 启动应用（窗口隐藏、不抢占前台焦点），主进程在窗口加载完成后写入 `smoke-result.json` 并退出；可选 `STUDIO_SMOKE_EVAL` 在渲染层执行一段 JS 做端到端验证，`STUDIO_SCREENSHOT` 保存截图，`STUDIO_USER_DATA` 可指定隔离的用户数据目录（避免触碰真实登录配置）。

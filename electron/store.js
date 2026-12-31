@@ -16,11 +16,29 @@ function normalizeRecommend(raw) {
   return out;
 }
 
+/** 风格蒸馏设置与历史长歌单（只保留最近 5 份，避免配置文件无限膨胀） */
+function normalizeDistill(raw) {
+  const out = { threshold: 7, length: 50, lastMilestone: 0, playlists: [] };
+  if (!raw || typeof raw !== 'object') return out;
+  const th = Math.round(Number(raw.threshold));
+  const len = Math.round(Number(raw.length));
+  if (Number.isFinite(th) && th >= 2 && th <= 30) out.threshold = th;
+  if (Number.isFinite(len) && len >= 10 && len <= 150) out.length = len;
+  const lm = Math.floor(Number(raw.lastMilestone));
+  if (Number.isFinite(lm) && lm >= 0) out.lastMilestone = lm;
+  if (Array.isArray(raw.playlists)) {
+    out.playlists = raw.playlists
+      .filter((p) => p && typeof p === 'object' && Array.isArray(p.tracks) && p.tracks.length)
+      .slice(0, 5);
+  }
+  return out;
+}
+
 class Store {
   /** @param {string} dir 配置目录（Electron app.getPath('userData')） */
   constructor(dir) {
     this.file = path.join(dir, 'studio-config.json');
-    this.data = { cookie: '', profile: null, daily: null, recommend: { feedback: [], sessions: [] } };
+    this.data = { cookie: '', profile: null, daily: null, recommend: { feedback: [], sessions: [] }, distill: normalizeDistill(null) };
     this.load();
   }
 
@@ -33,6 +51,7 @@ class Store {
         profile: obj.profile && typeof obj.profile === 'object' ? obj.profile : null,
         daily: obj.daily && typeof obj.daily === 'object' ? obj.daily : null,
         recommend: normalizeRecommend(obj.recommend),
+        distill: normalizeDistill(obj.distill),
       };
     } catch {
       /* 首次运行没有配置文件 */
@@ -91,6 +110,16 @@ class Store {
     this.data.recommend = normalizeRecommend(rec);
     this.save();
   }
+
+  /** 风格蒸馏：门槛 / 长歌单长度 / 已完成的里程碑 / 最近 5 份长歌单 */
+  get distill() {
+    return normalizeDistill(this.data.distill);
+  }
+
+  setDistill(distill) {
+    this.data.distill = normalizeDistill(distill);
+    this.save();
+  }
 }
 
-module.exports = { Store, normalizeRecommend };
+module.exports = { Store, normalizeRecommend, normalizeDistill };

@@ -22,6 +22,30 @@ const state = {
   classify: { tracks: [], filtered: [], blocked: new Set(), limit: 200, loaded: false },
   picker: { info: null, tracks: [], filtered: [], checked: new Set(), blocked: new Set(), limit: 200, loaded: false },
   api: { status: null, charts: null, chartsLoaded: false, pool: {}, poolSeq: 0, basket: [], searchTracks: [], artistTracks: [], chartTracks: [] },
+  daily: {
+    loaded: false,
+    loading: false,
+    error: '',
+    data: null,
+    profile: null,
+    summary: null,
+    reasonOptions: [],
+    reasonLabels: {},
+    currentId: null,
+    playing: false,
+    loadingUrl: false,
+    autoAdvance: true,
+    playToken: 0,
+    session: { trackId: null, listenedMs: 0, lastCt: 0, finalized: false },
+    progress: null,
+  },
+  distill: {
+    loaded: false,
+    loading: false,
+    data: null,
+    selected: 0,
+    localError: '',
+  },
 };
 
 /** 调用主进程（统一信封 {ok,data,error}） */
@@ -198,8 +222,12 @@ function renderAccount() {
       state.loggedIn = false;
       state.profile = null;
       state.playlists = null;
+      dailyReset();
+      distillReset();
+      distillLoad();
       renderAccount();
       refreshPlaylistSelects();
+      if (dailyTabActive()) renderDaily();
       toast('已退出登录');
     });
   } else {
@@ -267,6 +295,10 @@ async function pollQr(session) {
         closeModalSilent();
         renderAccount();
         refreshPlaylistSelects(true);
+        dailyReset();
+        distillReset();
+        distillLoad();
+        if (dailyTabActive()) dailyEnsureInit();
         toast('登录成功：' + r.profile.nickname, 'ok');
       }, 700);
       return;
@@ -1058,6 +1090,1203 @@ function basketCsv() {
   return lines.join('\r\n');
 }
 
+/* ---------------- 每日推荐 · 听歌蒸馏 ---------------- */
+const DAILY_STATUS_LABEL = {
+  pending: '未播放',
+  playing: '播放中',
+  paused: '已暂停',
+  completed: '听完',
+  partial: '听了一段',
+  short: '短听',
+  skipped: '跳过',
+  unavailable: '无法播放',
+};
+
+function emptyDailySession() {
+  return { trackId: null, listenedMs: 0, lastCt: 0, finalized: false };
+}
+
+function dailyClassify(listenedMs, durationMs, ended) {
+  if (ended) return 'completed';
+  const listened = Math.max(0, Number(listenedMs) || 0);
+  const dur = Number(durationMs) > 0 ? Number(durationMs) : 0;
+  if (listened < 5000) return 'skipped';
+  if (dur > 0 && listened >= dur * 0.75) return 'completed';
+  const shortLimit = Math.min(60000, dur > 0 ? dur * 0.35 : 60000);
+  if (listened < shortLimit) return 'short';
+  return 'partial';
+}
+
+function dailyTrackById(id) {
+  const d = state.daily;
+  if (!d.data || !Array.isArray(d.data.tracks)) return null;
+  return d.data.tracks.find((t) => Number(t.id) === Number(id)) || null;
+}
+
+function dailyDescribeReasons(reasons, note) {
+  const extra = String(note || '').trim();
+  const labels = (Array.isArray(reasons) ? reasons : [])
+    .filter((k) => !(extra && k === 'other'))
+    .map((k) => state.daily.reasonLabels[k] || k)
+    .filter(Boolean);
+  if (extra) labels.push('备注：' + extra);
+  return labels.join('、');
+}
+
+function dailyTabActive() {
+  const panel = $('[data-panel="daily"]');
+  return Boolean(panel && panel.classList.contains('active'));
+}
+
+/** 每日推荐页首次进入时初始化：已登录且当天已有歌单会直接展示 */
+function dailyEnsureInit() {
+  const d = state.daily;
+  if (d.loading) return;
+  if (!state.loggedIn) {
+    d.loaded = true;
+    d.error = 'login';
+    renderDaily();
+    return;
+  }
+  if (d.loaded) {
+    renderDaily();
+    return;
+  }
+  dailyLoadToday(false);
+}
+
+function dailyReset() {
+  const d = state.daily;
+  stopDailyAudio();
+  d.loaded = false;
+  d.loading = false;
+  d.error = '';
+  d.data = null;
+  d.profile = null;
+  d.summary = null;
+  d.currentId = null;
+  d.progress = null;
+}
+
+function applyDailyResponse(res) {
+  const d = state.daily;
+  d.data = res.daily || null;
+  d.profile = res.profile || (d.data && d.data.profileSnapshot) || null;
+  if (Array.isArray(res.reasonOptions) && res.reasonOptions.length) d.reasonOptions = res.reasonOptions;
+  if (res.reasonLabels && typeof res.reasonLabels === 'object') d.reasonLabels = res.reasonLabels;
+  d.summary = res.summary || null;
+  d.loaded = true;
+  d.error = '';
+}
+
+async function dailyLoadToday(force = false) {
+  const d = state.daily;
+  if (d.loading) return;
+  if (!state.loggedIn) { d.loaded = true; d.error = 'login'; renderDaily(); return; }
+  d.loading = true;
+  d.error = '';
+  d.progress = { stage: 'seeds', done: 0, total: 1, text: '正在读取最近播放记录…' };
+  renderDaily();
+  try {
+    const res = await call('daily:today', force ? { force: true } : {});
+    applyDailyResponse(res);
+    if (res.generated) toast('今日 20 首推荐已生成', 'ok');
+  } catch (e) {
+    d.error = e.message || '加载失败';
+    toast('每日推荐加载失败：' + d.error, 'err');
+  } finally {
+    d.loading = false;
+    renderDaily();
+  }
+}
+
+function dailyRegenerate() {
+  const d = state.daily;
+  if (d.loading) return;
+  if (!state.loggedIn) { toast('请先扫码登录', 'err'); return; }
+  openModalHtml({
+    title: '换一批每日推荐',
+    html: '<p style="margin:0;line-height:1.85">将按你最新的口味画像重新挑选 20 首（排除当前这批和最近播放过的歌）。<br>当前正在播放的歌曲会先结算听歌记录；已记录过的跳过原因会保留并继续生效。</p>',
+    footer: true,
+    okText: '换一批',
+    onOk: async () => {
+      closeModalSilent();
+      await dailyGenerate();
+      return true;
+    },
+  });
+}
+
+async function dailyGenerate() {
+  const d = state.daily;
+  if (d.loading) return;
+  d.autoAdvance = false;
+  if (d.currentId) {
+    await dailyFinalizeCurrent({ ended: false });
+  }
+  d.playToken += 1;
+  stopDailyAudio();
+  d.currentId = null;
+  d.playing = false;
+  d.summary = null;
+  d.loading = true;
+  d.error = '';
+  d.progress = { stage: 'seeds', done: 0, total: 1, text: '正在重新生成今日推荐…' };
+  renderDaily();
+  try {
+    const res = await call('daily:generate');
+    applyDailyResponse(res);
+    d.autoAdvance = true;
+    toast(`已换一批：今日第 ${(res.daily && res.daily.batchNo) || 2} 批`, 'ok');
+  } catch (e) {
+    d.error = e.message || '生成失败';
+    toast('换一批失败：' + d.error, 'err');
+  } finally {
+    d.loading = false;
+    renderDaily();
+  }
+}
+
+function renderDaily() {
+  const d = state.daily;
+  const stage = $('#daily-stage');
+  const empty = $('#daily-empty');
+  const emptyText = $('#daily-empty-text');
+  const bar = $('#daily-status-bar');
+  if (!stage || !empty || !emptyText) return;
+  if (bar) bar.classList.toggle('hidden', !d.loading);
+  if (d.loading) {
+    setProgress('#daily-progress', d.progress && d.progress.done ? d.progress.done : 0, d.progress && d.progress.total ? d.progress.total : 1);
+    const pt = $('#daily-progress-text');
+    if (pt) pt.textContent = (d.progress && d.progress.text) || '正在生成今日推荐…';
+  }
+  const hasData = Boolean(d.data && Array.isArray(d.data.tracks) && d.data.tracks.length);
+  const btnRegen = $('#daily-regenerate');
+  const btnFinish = $('#daily-finish');
+  const btnSave = $('#daily-save-playlist');
+  if (btnRegen) btnRegen.disabled = d.loading || !state.loggedIn || !hasData;
+  if (btnFinish) btnFinish.disabled = d.loading || !state.loggedIn || !hasData;
+  if (btnSave) btnSave.disabled = !state.loggedIn || !hasData;
+
+  if (!state.loggedIn) {
+    stage.classList.add('hidden');
+    empty.classList.remove('hidden');
+    emptyText.textContent = '每日推荐会读取你账号的最近播放记录来蒸馏口味，请先点击右上角「扫码登录」。登录凭证和听歌记录只保存在本机。';
+    $('#daily-date').textContent = '';
+    $('#daily-count').textContent = '20 首';
+    $('#daily-summary-card').classList.add('hidden');
+    renderDailyProfile(null);
+    return;
+  }
+  if (d.loading && !hasData) {
+    stage.classList.add('hidden');
+    empty.classList.remove('hidden');
+    emptyText.textContent = '正在读取最近播放、匹配相似歌曲并分析曲风 / BPM，首次约需 20–60 秒，请稍候…';
+    if (!d.summary) $('#daily-summary-card').classList.add('hidden');
+    if (d.profile) renderDailyProfile(d.profile);
+    return;
+  }
+  if (!hasData) {
+    stage.classList.add('hidden');
+    empty.classList.remove('hidden');
+    emptyText.textContent = d.error && d.error !== 'login' ? `加载失败：${d.error}。可以重新点击左侧「每日推荐」重试。` : '正在准备每日推荐…';
+    $('#daily-summary-card').classList.add('hidden');
+    renderDailyProfile(d.profile);
+    return;
+  }
+  empty.classList.add('hidden');
+  if (d.loading) {
+    // 换一批进行中：保留加载条，隐藏旧列表避免误点
+    stage.classList.add('hidden');
+    $('#daily-summary-card').classList.add('hidden');
+    return;
+  }
+  stage.classList.remove('hidden');
+  $('#daily-date').textContent = `${d.data.date} · 第 ${d.data.batchNo || 1} 批 · 基准：${d.data.seedSource || '最近播放'}`;
+  $('#daily-count').textContent = `${d.data.tracks.length} 首`;
+  renderDailyList();
+  renderDailyPlayer();
+  renderDailyProfile(d.profile);
+  if (d.summary) renderDailySummary(d.summary);
+  else $('#daily-summary-card').classList.add('hidden');
+}
+
+function dailyVisualState(t) {
+  const d = state.daily;
+  const isCurrent = Number(d.currentId) === Number(t.id);
+  if (isCurrent) {
+    if (d.playing) return 'playing';
+    if (d.loadingUrl) return 'playing';
+    return 'paused';
+  }
+  const st = (t.play && t.play.status) || 'pending';
+  return st;
+}
+
+function renderDailyList() {
+  const d = state.daily;
+  const el = $('#daily-list');
+  if (!el || !d.data) return;
+  el.innerHTML = d.data.tracks
+    .map((t, i) => {
+      const st = dailyVisualState(t);
+      const isCurrent = Number(d.currentId) === Number(t.id);
+      const genre = (t.genreKeys && t.genreKeys[0]) || (t.genres && t.genres[0]) || '';
+      const tags = [];
+      if (genre) tags.push(`<span class="tag g">${esc(genre)}</span>`);
+      if (t.bpm) tags.push(`<span class="tag bpm">${esc(t.bpm)} BPM</span>`);
+      if (t.mood) tags.push(`<span class="tag mood ${MOOD_CLASS[t.mood] || ''}">${esc(t.mood)}</span>`);
+      if (t.languages && t.languages[0]) tags.push(`<span class="tag">${esc(t.languages[0])}</span>`);
+      const badge = `<span class="status-badge st-${esc(st)}">${esc(DAILY_STATUS_LABEL[st] || st)}</span>`;
+      const playIcon = isCurrent && (d.playing || d.loadingUrl) ? '⏸' : '▶';
+      const score = Number.isFinite(Number(t.score)) ? ` · 匹配度 ${esc(t.score)}%` : '';
+      return `<div class="daily-row${isCurrent ? ' playing' : ''}" data-daily-row="${esc(t.id)}">
+        <div class="daily-idx">${esc(t.index || i + 1)}</div>
+        <div class="daily-info">
+          <div class="daily-name">${esc(t.name)}<span class="s-artist">${esc((t.artists || []).join(' / '))}</span></div>
+          <div class="daily-reason" title="${esc(t.reason || '')}">推荐理由：${esc(t.reason || '匹配你的听歌口味')}${score}</div>
+        </div>
+        <div class="daily-tags">${tags.join('')}</div>
+        <div class="daily-dur">${fmtDur(t.durationMs)}</div>
+        <div class="daily-state">${badge}</div>
+        <div class="daily-actions">
+          <button class="btn btn-sm daily-play-btn" data-daily-play="${esc(t.id)}" title="${isCurrent && d.playing ? '暂停' : '播放'}">${playIcon}</button>
+        </div>
+      </div>`;
+    })
+    .join('');
+}
+
+function renderDailyPlayer() {
+  const d = state.daily;
+  const t = dailyTrackById(d.currentId);
+  const title = $('#dp-title');
+  const sub = $('#dp-sub');
+  const time = $('#dp-time');
+  const bar = $('#dp-bar');
+  const toggle = $('#dp-toggle');
+  const art = $('#dp-art');
+  if (!title || !sub || !time || !bar || !toggle || !art) return;
+  if (!t) {
+    title.textContent = '还没有开始播放';
+    sub.textContent = '点击下方任意一首歌开始试听';
+    time.textContent = '0:00 / 0:00';
+    bar.style.width = '0%';
+    toggle.textContent = '▶';
+    art.classList.remove('playing');
+    return;
+  }
+  title.textContent = t.name || '';
+  const artists = (t.artists || []).join(' / ');
+  const s = d.session;
+  if (d.loadingUrl) sub.textContent = `${artists} · 正在获取播放链接…`;
+  else if (d.playing) sub.textContent = `${artists} · 已听 ${fmtDur(s.trackId === t.id ? s.listenedMs : ((t.play && t.play.listenedMs) || 0))}`;
+  else sub.textContent = `${artists} · 已暂停`;
+  toggle.textContent = d.playing ? '⏸' : '▶';
+  art.classList.toggle('playing', d.playing || d.loadingUrl);
+  updateDailyProgress();
+}
+
+function updateDailyProgress() {
+  const d = state.daily;
+  const audio = $('#daily-audio');
+  const t = dailyTrackById(d.currentId);
+  if (!audio || !t) return;
+  const durMs = (Number.isFinite(audio.duration) && audio.duration > 0) ? audio.duration * 1000 : Number(t.durationMs) || 0;
+  const ctMs = Math.max(0, (Number(audio.currentTime) || 0) * 1000);
+  const bar = $('#dp-bar');
+  const time = $('#dp-time');
+  if (bar) bar.style.width = durMs > 0 ? Math.min(100, (ctMs / durMs) * 100) + '%' : '0%';
+  if (time) time.textContent = `${fmtDur(ctMs)} / ${fmtDur(durMs)}`;
+  const sub = $('#dp-sub');
+  const s = d.session;
+  if (sub && !d.loadingUrl && d.playing) {
+    sub.textContent = `${(t.artists || []).join(' / ')} · 已听 ${fmtDur(s.trackId === t.id ? s.listenedMs : ((t.play && t.play.listenedMs) || 0))}`;
+  }
+}
+
+function stopDailyAudio() {
+  const d = state.daily;
+  const audio = $('#daily-audio');
+  d.playToken += 1;
+  d.playing = false;
+  d.loadingUrl = false;
+  d.session = emptyDailySession();
+  if (audio) {
+    try { audio.pause(); } catch {}
+    try { audio.removeAttribute('src'); audio.load(); } catch {}
+  }
+}
+
+/** 结算当前正在播放的歌曲：按真实收听时长分类并写入每日记录 */
+async function dailyFinalizeCurrent({ ended = false } = {}) {
+  const d = state.daily;
+  const audio = $('#daily-audio');
+  const s = d.session;
+  if (!s || !s.trackId || s.finalized) {
+    d.session = emptyDailySession();
+    return null;
+  }
+  const track = dailyTrackById(s.trackId);
+  s.finalized = true;
+  if (ended) {
+    const durMs = Number.isFinite(audio && audio.duration) && audio.duration > 0
+      ? audio.duration * 1000
+      : Number(track && track.durationMs) || 0;
+    s.listenedMs = Math.max(s.listenedMs, durMs);
+  }
+  const listened = Math.max(0, Math.round(s.listenedMs));
+  const durMs = Number(track && track.durationMs) || (Number.isFinite(audio && audio.duration) ? audio.duration * 1000 : 0) || 0;
+  const status = ended ? 'completed' : dailyClassify(listened, durMs, false);
+  const result = { trackId: s.trackId, listenedMs: listened, durationMs: durMs, status };
+  d.session = emptyDailySession();
+  if (!track) return result;
+  // 从未真正开始听（<0.5 秒）的切换不算跳过，不改状态
+  if (!ended && listened < 500) return result;
+  // 乐观更新本地状态
+  const prevStatus = (track.play && track.play.status) || 'pending';
+  const optimistic = prevStatus === 'completed' ? 'completed' : status;
+  track.play = {
+    status: optimistic,
+    listenedMs: prevStatus === 'completed' ? Math.max((track.play && track.play.listenedMs) || 0, listened) : listened,
+    ratio: durMs > 0 ? Math.min(1, optimistic === 'completed' && prevStatus === 'completed' ? Math.max((track.play && track.play.ratio) || 0, listened / durMs) : listened / durMs) : 0,
+    plays: ((track.play && track.play.plays) || 0) + 1,
+    updatedAt: Date.now(),
+  };
+  try {
+    const r = await call('daily:event', { trackId: track.id, listenedMs: listened, durationMs: durMs, status, ended });
+    if (r && r.play) track.play = r.play;
+  } catch (e) {
+    console.warn('daily:event failed', e);
+  }
+  return result;
+}
+
+async function dailyMarkUnavailable(track, reason) {
+  const d = state.daily;
+  if (!track || !d.data) return;
+  d.playToken += 1;
+  d.loadingUrl = false;
+  d.playing = false;
+  if (Number(d.currentId) === Number(track.id)) d.currentId = null;
+  stopDailyAudio();
+  const prevStatus = (track.play && track.play.status) || 'pending';
+  if (prevStatus === 'pending') {
+    track.play = { status: 'unavailable', listenedMs: 0, ratio: 0, plays: 0, updatedAt: Date.now() };
+  }
+  try {
+    const r = await call('daily:event', { trackId: track.id, listenedMs: 0, durationMs: track.durationMs || 0, status: 'unavailable' });
+    if (r && r.play) track.play = r.play;
+  } catch (e) {
+    console.warn('daily:event(unavailable) failed', e);
+  }
+  toast(`《${track.name}》无法播放（${reason || '没有可用链接'}），已自动跳过`, '');
+  renderDailyList();
+  renderDailyPlayer();
+  if (state.daily.autoAdvance && !state.daily.summary) {
+    const next = state.daily.data.tracks.find((t) => ((t.play && t.play.status) || 'pending') === 'pending');
+    if (next) setTimeout(() => { if (!state.daily.currentId && state.daily.autoAdvance && !state.daily.summary) dailyPlayTrack(next.id); }, 600);
+  }
+}
+
+async function dailyPlayTrack(id) {
+  const d = state.daily;
+  if (!d.data || d.loading) return;
+  const track = dailyTrackById(id);
+  if (!track) return;
+  const audio = $('#daily-audio');
+  if (!audio) return;
+  const tokenNow = d.playToken + 1;
+  if (Number(d.currentId) === Number(track.id) && !d.loadingUrl) {
+    if (d.playing) {
+      audio.pause();
+    } else if (audio.src) {
+      try { await audio.play(); } catch (e) { toast('播放失败：' + (e.message || e), 'err'); }
+    } else {
+      d.currentId = null;
+      dailyPlayTrack(id);
+    }
+    return;
+  }
+  await dailyFinalizeCurrent({ ended: false });
+  d.playToken = tokenNow;
+  const token = tokenNow;
+  d.summary = null;
+  d.autoAdvance = true;
+  d.currentId = track.id;
+  d.playing = false;
+  d.loadingUrl = true;
+  d.session = { trackId: track.id, listenedMs: 0, lastCt: 0, finalized: false };
+  renderDailyList();
+  renderDailyPlayer();
+  try {
+    const r = await call('daily:url', { id: track.id });
+    if (token !== d.playToken) return;
+    if (!r || !r.url || r.unavailable) {
+      await dailyMarkUnavailable(track, (r && r.error) || '没有可用的播放链接');
+      return;
+    }
+    audio.src = r.url;
+    try { audio.load(); } catch {}
+    d.loadingUrl = false;
+    try {
+      await audio.play();
+    } catch (e) {
+      if (token !== d.playToken) return;
+      await dailyMarkUnavailable(track, (e && e.message) || '播放失败');
+      return;
+    }
+    if (token !== d.playToken) return;
+    d.playing = !audio.paused;
+    d.session.lastCt = audio.currentTime || 0;
+    renderDailyList();
+    renderDailyPlayer();
+  } catch (e) {
+    if (token !== d.playToken) return;
+    await dailyMarkUnavailable(track, (e && e.message) || '获取播放链接失败');
+  }
+}
+
+function dailyStep(delta) {
+  const d = state.daily;
+  if (!d.data || !d.data.tracks.length) return;
+  if (d.loading || d.loadingUrl) return;
+  const list = d.data.tracks;
+  let idx = list.findIndex((t) => Number(t.id) === Number(d.currentId));
+  if (idx < 0) idx = delta > 0 ? -1 : 0;
+  const nextIdx = idx + delta;
+  if (nextIdx < 0) return;
+  if (nextIdx >= list.length) { toast('已经是最后一首了'); return; }
+  dailyPlayTrack(list[nextIdx].id);
+}
+
+function dailyTogglePlay() {
+  const d = state.daily;
+  const audio = $('#daily-audio');
+  if (!d.data || d.loading) return;
+  if (!d.currentId) {
+    const first = d.data.tracks.find((t) => ((t.play && t.play.status) || 'pending') === 'pending') || d.data.tracks[0];
+    if (first) dailyPlayTrack(first.id);
+    return;
+  }
+  if (!audio) return;
+  if (d.playing) {
+    audio.pause();
+  } else if (audio.src) {
+    audio.play().catch((e) => toast('播放失败：' + (e.message || e), 'err'));
+  } else {
+    dailyPlayTrack(d.currentId);
+  }
+}
+
+function onDailyAudioPlaying() {
+  const d = state.daily;
+  const audio = $('#daily-audio');
+  if (!d.session.trackId || d.session.finalized) return;
+  d.playing = true;
+  d.loadingUrl = false;
+  d.session.lastCt = (audio && audio.currentTime) || 0;
+  renderDailyList();
+  renderDailyPlayer();
+}
+
+function onDailyAudioPause() {
+  const d = state.daily;
+  if (!d.session.trackId || d.session.finalized) return;
+  if (d.playing) {
+    d.playing = false;
+    renderDailyList();
+    renderDailyPlayer();
+  }
+}
+
+function onDailyAudioTimeUpdate() {
+  const d = state.daily;
+  const s = d.session;
+  const audio = $('#daily-audio');
+  if (!audio || !s.trackId || s.finalized) return;
+  if (!audio.paused) {
+    const ct = Number(audio.currentTime) || 0;
+    const delta = ct - s.lastCt;
+    if (delta > 0 && delta < 2.5) s.listenedMs += delta * 1000;
+    s.lastCt = ct;
+    if (!d.playing) {
+      d.playing = true;
+      renderDailyList();
+    }
+  }
+  updateDailyProgress();
+}
+
+async function onDailyAudioEnded() {
+  const d = state.daily;
+  const audio = $('#daily-audio');
+  d.playing = false;
+  const finished = await dailyFinalizeCurrent({ ended: true });
+  if (!d.data || d.loading) return;
+  d.currentId = null;
+  if (audio) {
+    try { audio.removeAttribute('src'); audio.load(); } catch {}
+  }
+  renderDailyList();
+  renderDailyPlayer();
+  if (d.summary) { renderDaily(); return; }
+  const next = d.data.tracks.find((t) => ((t.play && t.play.status) || 'pending') === 'pending');
+  if (next && d.autoAdvance) {
+    const dataRef = d.data;
+    setTimeout(() => {
+      const cur = state.daily;
+      if (cur.data === dataRef && cur.autoAdvance && !cur.summary && !cur.currentId && !cur.loading) dailyPlayTrack(next.id);
+    }, 450);
+  } else if (!next) {
+    dailyFinish(true);
+  } else if (finished) {
+    // 手动播放到结尾且处于总结后回放状态：保持安静，不再自动继续
+  }
+}
+
+async function onDailyAudioError() {
+  const d = state.daily;
+  if (!d.currentId || d.loadingUrl) return;
+  const track = dailyTrackById(d.currentId);
+  if (!track) return;
+  if (track.play && track.play.status === 'unavailable' && Number(d.currentId) !== Number(track.id)) return;
+  await dailyMarkUnavailable(track, '音频加载失败');
+}
+
+async function dailyFinish(auto = false) {
+  const d = state.daily;
+  if (!d.data || d.loading) return;
+  const audio = $('#daily-audio');
+  d.autoAdvance = false;
+  if (d.currentId) {
+    await dailyFinalizeCurrent({ ended: false });
+  }
+  d.playToken += 1;
+  stopDailyAudio();
+  d.currentId = null;
+  d.playing = false;
+  const audioEl = audio || $('#daily-audio');
+  if (audioEl) { try { audioEl.pause(); } catch {} }
+  renderDailyList();
+  renderDailyPlayer();
+  try {
+    const res = await call('daily:summary');
+    d.summary = res.summary;
+    if (res.daily) d.data = res.daily;
+    d.profile = res.profile || d.profile;
+    renderDaily();
+    const autoDistill = res.distill && res.distill.autoStarted;
+    toast(autoDistill ? '今日歌单已全部播完，听歌总结已生成；已累计足够次数，开始自动蒸馏长歌单…' : auto ? '今日歌单已全部播完，听歌总结已生成' : '听歌总结已生成', 'ok');
+    distillLoad();
+    setTimeout(() => {
+      const card = $('#daily-summary-card');
+      if (card && d.summary) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 160);
+  } catch (e) {
+    toast('生成总结失败：' + e.message, 'err');
+  }
+}
+
+function renderDailySummary(summary) {
+  const d = state.daily;
+  const card = $('#daily-summary-card');
+  if (!card || !summary) return;
+  card.classList.remove('hidden');
+  $('#daily-summary-date').textContent = d.data ? `${d.data.date} · 第 ${d.data.batchNo || 1} 批` : '';
+  const stats = [
+    { num: summary.total, lab: '今日推荐', cls: '' },
+    { num: summary.completed, lab: '完整听完', cls: 'ok' },
+    { num: summary.partial, lab: '听了一段', cls: 'accent' },
+    { num: summary.short, lab: '短听（没听多少就切）', cls: 'warn' },
+    { num: summary.skipped, lab: '跳过（几乎没听）', cls: 'brand' },
+    { num: summary.unavailable, lab: '无法播放', cls: '' },
+    { num: `${Math.round((Number(summary.avgRatio) || 0) * 100)}%`, lab: '平均播放比例', cls: '' },
+  ];
+  $('#daily-summary-stats').innerHTML = stats
+    .map((s) => `<div class="stat ${s.cls}"><div class="num">${esc(s.num)}</div><div class="lab">${esc(s.lab)}</div></div>`)
+    .join('');
+  const negs = Array.isArray(summary.negatives) ? summary.negatives : [];
+  const tip = $('#daily-summary-tip');
+  if (!negs.length) {
+    tip.textContent = summary.played === 0
+      ? '今天还没有播放任何歌曲：点上方歌曲试听，或「换一批」挑一批新的推荐。'
+      : '今天没有跳过或短听的歌曲，口味画像已经命中，明天会继续按这个方向推荐。';
+  } else {
+    const answered = negs.filter((n) => n.feedback && (n.feedback.confirmed === true || (n.feedback.reasons && n.feedback.reasons.length) || String(n.feedback.note || '').trim())).length;
+    tip.textContent = `有 ${negs.length} 首被跳过或短听，其中 ${answered} 首已说明原因。逐首确认原因后，后续推荐会避开同类歌曲。`;
+  }
+  renderDailyFeedbackList(negs);
+}
+
+function dailySavedFeedback(fb) {
+  if (!fb) return null;
+  const hasReasons = Array.isArray(fb.reasons) && fb.reasons.length > 0;
+  const hasNote = Boolean(String(fb.note || '').trim());
+  if (fb.confirmed === false && !hasReasons && !hasNote) return null;
+  if (fb.confirmed === null || fb.confirmed === undefined) {
+    if (!hasReasons && !hasNote) return null;
+  }
+  return fb;
+}
+
+function renderDailyFeedbackList(negatives) {
+  const d = state.daily;
+  const el = $('#daily-feedback-list');
+  if (!el) return;
+  const negs = Array.isArray(negatives) ? negatives : [];
+  if (!negs.length) { el.innerHTML = ''; return; }
+  const options = Array.isArray(d.reasonOptions) ? d.reasonOptions : [];
+  el.innerHTML = negs
+    .map((neg) => {
+      const id = Number(neg.trackId);
+      const saved = dailySavedFeedback(neg.feedback);
+      const badge = `<span class="status-badge st-${esc(neg.status)}">${esc(DAILY_STATUS_LABEL[neg.status] || neg.status)} · 听了 ${fmtDur(neg.listenedMs)} / ${fmtDur(neg.durationMs)}</span>`;
+      let body = '';
+      if (saved) {
+        const desc = dailyDescribeReasons(saved.reasons, saved.note) || '已确认';
+        body = `<div class="fb-done">已记录${saved.confirmed ? '原因' : '你选择的原因'}：${esc(desc)}。已计入你的口味画像，后续推荐会避开同类歌曲。</div>`;
+      } else {
+        const factors = Array.isArray(neg.factors) ? neg.factors : [];
+        const chips = factors.map((f) => `<span class="fb-chip" data-factor-key="${esc(f.key)}" data-factor-label="${esc(f.label)}">${esc(f.label)}</span>`).join('');
+        const opts = options
+          .map((o) => `<label class="fb-opt"><input type="checkbox" value="${esc(o.key)}" data-fb-check="${esc(id)}"> ${esc(o.label)}</label>`)
+          .join('');
+        const ask = factors.length
+          ? `<div class="fb-ask"><b>是因为这些因素不想听吗？</b><span class="fb-suggested">${chips}</span></div>
+             <div class="fb-actions">
+               <button class="btn btn-sm btn-primary" data-fb-confirm="${esc(id)}">是，就这些</button>
+               <button class="btn btn-sm" data-fb-choose="${esc(id)}">不是，我来选原因</button>
+             </div>`
+          : `<div class="fb-ask"><b>是因为什么原因不想听？</b><span class="muted small">这首歌缺少百科标签，请直接选择或填写原因</span></div>
+             <div class="fb-actions">
+               <button class="btn btn-sm btn-primary" data-fb-choose="${esc(id)}">选择原因</button>
+             </div>`;
+        body = `${ask}
+          <div class="fb-panel hidden" data-fb-panel="${esc(id)}">
+            <div class="fb-options">${opts}</div>
+            <div class="fb-note-row">
+              <input type="text" maxlength="200" placeholder="还可以自己写原因，例如：前奏太长 / 副歌太吵…" data-fb-note="${esc(id)}">
+              <button class="btn btn-sm btn-primary" data-fb-save="${esc(id)}">保存原因</button>
+              <button class="btn btn-sm" data-fb-cancel="${esc(id)}">收起</button>
+            </div>
+          </div>`;
+      }
+      return `<div class="fb-card" data-fb-card="${esc(id)}">
+        <div class="fb-head">
+          <div class="fb-title">${esc(neg.name)}<span class="s-artist">${esc((neg.artists || []).join(' / '))}</span></div>
+          ${badge}
+        </div>
+        ${body}
+      </div>`;
+    })
+    .join('');
+}
+
+async function dailySaveFeedback(trackId, { confirmed, reasons, note }) {
+  const d = state.daily;
+  try {
+    const res = await call('daily:feedback', { trackId, confirmed: Boolean(confirmed), reasons: reasons || [], note: note || '' });
+    const track = dailyTrackById(trackId);
+    if (track) track.feedback = res.feedback || track.feedback;
+    if (d.summary) {
+      const neg = (d.summary.negatives || []).find((n) => Number(n.trackId) === Number(trackId));
+      if (neg) neg.feedback = res.feedback || neg.feedback;
+    }
+    if (res.profile) d.profile = res.profile;
+    if (d.summary) renderDailySummary(d.summary);
+    renderDailyProfile(d.profile);
+    toast('已记录原因，后续推荐会避开同类歌曲', 'ok');
+  } catch (e) {
+    toast('保存反馈失败：' + e.message, 'err');
+  }
+}
+
+async function dailyConfirmFactors(trackId) {
+  const d = state.daily;
+  const neg = d.summary && (d.summary.negatives || []).find((n) => Number(n.trackId) === Number(trackId));
+  if (!neg) return;
+  const factors = Array.isArray(neg.factors) ? neg.factors : [];
+  if (!factors.length) {
+    const panel = $(`[data-fb-panel="${trackId}"]`);
+    if (panel) panel.classList.remove('hidden');
+    return;
+  }
+  const reasons = [...new Set(factors.map((f) => f.key))];
+  await dailySaveFeedback(trackId, { confirmed: true, reasons, note: '' });
+}
+
+async function dailySaveFromPanel(trackId) {
+  const card = $(`[data-fb-card="${trackId}"]`);
+  if (!card) return;
+  const reasons = $$('input[type="checkbox"]', card).filter((cb) => cb.checked).map((cb) => cb.value);
+  const noteEl = $(`[data-fb-note="${trackId}"]`, card);
+  const note = noteEl ? noteEl.value.trim() : '';
+  if (!reasons.length && !note) { toast('请至少勾选一个原因，或填写具体说明', 'err'); return; }
+  if (note && !reasons.includes('other')) reasons.push('other');
+  await dailySaveFeedback(trackId, { confirmed: false, reasons, note });
+}
+
+function renderProfileBlock(el, meta, profile, emptyText) {
+  if (!el || !meta) return;
+  if (!profile) {
+    meta.textContent = '';
+    el.innerHTML = `<p class="api-empty">${esc(emptyText || '生成每日推荐后，这里会显示从最近播放里蒸馏出的曲风、歌手、语种、BPM 与氛围偏好。')}</p>`;
+    return;
+  }
+  meta.textContent = `反馈 ${esc(profile.feedbackCount || 0)} 条`;
+  const row = (label, items) => {
+    if (!items || !items.length) return '';
+    return `<div class="profile-row"><span class="p-label">${esc(label)}</span><div class="profile-chips">${items.join('')}</div></div>`;
+  };
+  const chip = (name, weight) => `<span class="profile-chip"><b>${esc(name)}</b>${weight ? `<i>${Math.round((Number(weight) || 0) * 100)}%</i>` : ''}</span>`;
+  const rows = [];
+  rows.push(row('常听曲风', (profile.topGenres || []).map((g) => chip(g.name, g.weight))));
+  rows.push(row('常听歌手', (profile.topArtists || []).map((a) => chip(a.name, a.weight))));
+  rows.push(row('推荐标签', (profile.topTags || []).map((t) => chip(t.name, t.weight))));
+  const langMood = [];
+  for (const l of profile.topLanguages || []) langMood.push(chip(l.name === '国语' ? '国语' : l.name));
+  if (profile.topMood) langMood.push(`<span class="profile-chip"><b>${esc(profile.topMood)}</b></span>`);
+  rows.push(row('语种氛围', langMood));
+  const rhythm = [];
+  if (profile.bpmAvg) rhythm.push(chip(`平均 ${Math.round(profile.bpmAvg)} BPM`));
+  if (Number.isFinite(Number(profile.energyAvg))) {
+    const e = Number(profile.energyAvg);
+    rhythm.push(chip(e >= 0.62 ? '偏高能量' : e <= 0.38 ? '偏低能量' : '中等能量'));
+  }
+  rows.push(row('节奏能量', rhythm));
+  const noteBits = [];
+  if (profile.seedSource) noteBits.push(`画像基准：${profile.seedSource} ${profile.seedCount || 0} 首`);
+  else if (profile.seedCount) noteBits.push(`画像基准：最近播放 ${profile.seedCount} 首`);
+  noteBits.push(`已吸收 ${profile.positiveCount || 0} 首正向听歌 / ${profile.feedbackCount || 0} 条反馈`);
+  if (profile.explicitCount) noteBits.push(`其中 ${profile.explicitCount} 条明确说明了跳过原因`);
+  const html = rows.filter(Boolean).join('') || '<p class="api-empty">歌曲百科标签较少，暂时主要按相似歌曲和每日推荐打分。</p>';
+  el.innerHTML = `${html}<div class="profile-note">${esc(noteBits.join(' · '))}。被确认「曲风 / 歌手 / 节奏 / 氛围」等原因的歌曲，会在后续候选中降低同类权重；「现在没心情听」不会改变口味画像。</div>`;
+}
+
+function renderDailyProfile(profile) {
+  renderProfileBlock($('#daily-profile'), $('#daily-profile-meta'), profile);
+}
+
+function bindDailyEvents() {
+  $('#daily-regenerate').addEventListener('click', dailyRegenerate);
+  $('#daily-finish').addEventListener('click', () => dailyFinish(false));
+  $('#daily-save-playlist').addEventListener('click', () => {
+    const d = state.daily;
+    if (!d.data || !d.data.tracks || !d.data.tracks.length) return;
+    createPlaylistFlow(`每日推荐 ${d.data.date}`.slice(0, 40), d.data.tracks.map((t) => t.id));
+  });
+  $('#daily-list').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-daily-play]');
+    if (btn) {
+      e.stopPropagation();
+      dailyPlayTrack(Number(btn.dataset.dailyPlay));
+      return;
+    }
+    const row = e.target.closest('[data-daily-row]');
+    if (row) dailyPlayTrack(Number(row.dataset.dailyRow));
+  });
+  $('#dp-toggle').addEventListener('click', dailyTogglePlay);
+  $('#dp-prev').addEventListener('click', () => dailyStep(-1));
+  $('#dp-next').addEventListener('click', () => dailyStep(1));
+  $('#dp-progress').addEventListener('click', (e) => {
+    const d = state.daily;
+    const audio = $('#daily-audio');
+    if (!d.currentId || !audio) return;
+    const dur = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : 0;
+    if (!dur) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (!rect.width) return;
+    const ratio = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
+    try {
+      audio.currentTime = ratio * dur;
+      if (d.session && d.session.trackId) d.session.lastCt = audio.currentTime;
+      updateDailyProgress();
+    } catch {}
+  });
+  const audio = $('#daily-audio');
+  audio.addEventListener('playing', onDailyAudioPlaying);
+  audio.addEventListener('pause', onDailyAudioPause);
+  audio.addEventListener('timeupdate', onDailyAudioTimeUpdate);
+  audio.addEventListener('ended', onDailyAudioEnded);
+  audio.addEventListener('error', onDailyAudioError);
+
+  $('#daily-feedback-list').addEventListener('click', (e) => {
+    const confirmBtn = e.target.closest('[data-fb-confirm]');
+    if (confirmBtn) { dailyConfirmFactors(Number(confirmBtn.dataset.fbConfirm)); return; }
+    const chooseBtn = e.target.closest('[data-fb-choose]');
+    if (chooseBtn) {
+      const id = Number(chooseBtn.dataset.fbChoose);
+      const panel = $(`[data-fb-panel="${id}"]`);
+      if (panel) panel.classList.toggle('hidden');
+      return;
+    }
+    const saveBtn = e.target.closest('[data-fb-save]');
+    if (saveBtn) { dailySaveFromPanel(Number(saveBtn.dataset.fbSave)); return; }
+    const cancelBtn = e.target.closest('[data-fb-cancel]');
+    if (cancelBtn) {
+      const id = Number(cancelBtn.dataset.fbCancel);
+      const panel = $(`[data-fb-panel="${id}"]`);
+      if (panel) panel.classList.add('hidden');
+    }
+  });
+}
+
+/* ---------------- 风格蒸馏 · 长歌单（主页） ---------------- */
+function distillTabActive() {
+  const panel = $('[data-panel="distill"]');
+  return Boolean(panel && panel.classList.contains('active'));
+}
+
+function distillReset() {
+  const ds = state.distill;
+  ds.loaded = false;
+  ds.loading = false;
+  ds.data = null;
+  ds.selected = 0;
+  ds.localError = '';
+}
+
+function applyDistillState(res) {
+  const ds = state.distill;
+  ds.data = res || null;
+  ds.loaded = true;
+  ds.loading = false;
+  ds.localError = '';
+  const n = ds.data && Array.isArray(ds.data.playlists) ? ds.data.playlists.length : 0;
+  if (ds.selected >= n) ds.selected = 0;
+  renderDistill();
+  renderDailyDistillTip();
+}
+
+async function distillLoad(showLoading = false) {
+  const ds = state.distill;
+  if (ds.loading) return;
+  ds.loading = true;
+  if (showLoading && !ds.data) renderDistill();
+  try {
+    const res = await call('distill:state');
+    applyDistillState(res);
+  } catch (e) {
+    ds.loading = false;
+    ds.localError = e.message || '加载失败';
+    if (!ds.data) renderDistill();
+  }
+}
+
+function distillEnsureInit() {
+  const ds = state.distill;
+  if (ds.loaded || ds.loading) {
+    renderDistill();
+    renderDailyDistillTip();
+    return;
+  }
+  distillLoad(true);
+}
+
+function renderDailyDistillTip() {
+  const el = $('#daily-tip-text');
+  if (!el) return;
+  const data = state.distill.data;
+  if (!data) {
+    el.textContent = '风格蒸馏进度：正在读取…';
+    return;
+  }
+  let text = `风格蒸馏进度：已完成 ${data.completedSessions} / ${data.threshold} 次每日推荐蒸馏`;
+  if (data.generating) text += ` · 正在自动生成 ${data.length} 首长歌单…`;
+  else if (data.remaining > 0) text += data.playlists.length
+    ? `，再完成 ${data.remaining} 次将自动更新 ${data.length} 首长歌单`
+    : `，再完成 ${data.remaining} 次自动生成 ${data.length} 首长歌单`;
+  else text += `，已达到长歌单生成门槛`;
+  el.textContent = text;
+}
+
+function distillSelectOptions(select, values, unit) {
+  if (!select) return;
+  const list = Array.isArray(values) && values.length ? values : [];
+  if (!list.length) return;
+  const want = list.map((v) => `<option value="${esc(v)}">${esc(v)} ${esc(unit)}</option>`).join('');
+  if (select.dataset.opts !== want) {
+    select.innerHTML = want;
+    select.dataset.opts = want;
+  }
+}
+
+function renderDistill() {
+  const ds = state.distill;
+  const data = ds.data;
+  const countEl = $('#distill-count');
+  const barEl = $('#distill-bar');
+  const textEl = $('#distill-progress-text');
+  const noteEl = $('#distill-locked-note');
+  const jobBar = $('#distill-job-bar');
+  const latestCard = $('#distill-latest-card');
+  const btnGen = $('#distill-generate');
+  const btnHero = $('#distill-hero-generate');
+  const btnRegen = $('#distill-regenerate');
+  const btnSave = $('#distill-save-playlist');
+  const hintEl = $('#distill-generate-hint');
+  if (!countEl || !barEl || !textEl || !noteEl) return;
+  const setBtn = (btn, disabled) => { if (btn) btn.disabled = Boolean(disabled); };
+
+  if (!data) {
+    countEl.textContent = '累计 — 次';
+    barEl.style.width = '0%';
+    textEl.textContent = ds.localError ? `读取风格蒸馏进度失败：${ds.localError}（重新点击左侧「风格蒸馏」重试）` : '正在读取风格蒸馏进度…';
+    noteEl.textContent = '正在准备风格蒸馏…';
+    noteEl.className = 'distill-locked-note';
+    if (jobBar) jobBar.classList.add('hidden');
+    if (latestCard) latestCard.classList.add('hidden');
+    setBtn(btnGen, true);
+    setBtn(btnHero, true);
+    setBtn(btnRegen, true);
+    setBtn(btnSave, true);
+    if (hintEl) hintEl.textContent = '';
+    renderProfileBlock($('#distill-profile'), $('#distill-profile-meta'), null, '正在准备风格蒸馏画像…');
+    return;
+  }
+
+  const opts = data.configOptions || {};
+  distillSelectOptions($('#distill-threshold'), opts.thresholds || [3, 5, 7, 10], '次');
+  distillSelectOptions($('#distill-length'), opts.lengths || [30, 50, 80], '首');
+  const selT = $('#distill-threshold');
+  const selL = $('#distill-length');
+  if (selT) { selT.value = String(data.threshold); selT.disabled = Boolean(data.generating); }
+  if (selL) { selL.value = String(data.length); selL.disabled = Boolean(data.generating); }
+
+  // 本周期进度：上次里程碑之后完成了几次（例如 7 次生成后从 7/14 重新计）
+  const prevMilestone = Math.max(0, data.nextMilestone - data.threshold);
+  const inCycle = Math.max(0, Math.min(data.threshold, data.completedSessions - prevMilestone));
+  const pct = Math.max(0, Math.min(100, Math.round((inCycle / Math.max(1, data.threshold)) * 100)));
+  countEl.textContent = `累计 ${data.completedSessions} 次`;
+  barEl.style.width = pct + '%';
+
+  if (!state.loggedIn) {
+    textEl.textContent = `本地已累计 ${data.completedSessions} 次有效听歌蒸馏，已保存 ${data.playlists.length} 份长歌单。登录后才能继续推荐并生成新的长歌单。`;
+    noteEl.textContent = '请先点击右上角「扫码登录」。登录凭证与蒸馏数据都只保存在本机，退出登录也不会清空学习结果。';
+    noteEl.className = 'distill-locked-note';
+  } else if (data.generating) {
+    textEl.textContent = `已完成 ${data.completedSessions} 次有效蒸馏，正在自动蒸馏新的风格长歌单…`;
+    noteEl.textContent = '正在按累计的曲风、节奏、氛围和跳过原因生成长歌单，完成后会自动出现在下方。';
+    noteEl.className = 'distill-locked-note ready';
+  } else if (data.remaining > 0) {
+    const hasSaved = Array.isArray(data.playlists) && data.playlists.length > 0;
+    textEl.textContent = hasSaved
+      ? `已完成 ${data.completedSessions} 次有效听歌蒸馏，长歌单已生成。再完成 ${data.remaining} 次每日推荐歌单（至少实际听过 1 首并点「结束并总结」），会自动更新一份 ${data.length} 首长歌单。`
+      : `已完成 ${data.completedSessions} 次有效听歌蒸馏，再完成 ${data.remaining} 次每日推荐歌单（至少实际听过 1 首并点「结束并总结」），就会自动生成一份 ${data.length} 首风格长歌单。`;
+    noteEl.textContent = data.canGenerate
+      ? `距离下一次自动更新还差 ${data.remaining} 次；也可以点击下方按钮立即重新蒸馏一份 ${data.length} 首长歌单。`
+      : `距离第一份风格长歌单还差 ${data.remaining} 次每日推荐听歌蒸馏。`;
+    noteEl.className = 'distill-locked-note';
+  } else if (data.pendingAuto) {
+    textEl.textContent = `已完成 ${data.completedSessions} 次有效听歌蒸馏，已达到自动生成条件…`;
+    noteEl.textContent = '马上开始蒸馏长歌单；如果超过一分钟仍未开始，可点击下方按钮手动生成。';
+    noteEl.className = 'distill-locked-note ready';
+  } else {
+    textEl.textContent = `已累计 ${data.completedSessions} 次有效听歌蒸馏，长歌单已生成。每再完成 ${data.threshold} 次每日推荐蒸馏会自动更新一次，也可以现在手动重新蒸馏。`;
+    noteEl.textContent = data.error
+      ? `上次生成长歌单失败：${data.error}。可以点击下方按钮重试。`
+      : `已达到门槛：每累计 ${data.threshold} 次会自动再蒸馏一次，每次最多保留最近 5 份历史长歌单。`;
+    noteEl.className = data.error ? 'distill-locked-note warn' : 'distill-locked-note ready';
+  }
+
+  if (jobBar) jobBar.classList.toggle('hidden', !data.generating);
+  if (data.generating) {
+    const pr = data.progress || { done: 0, total: 1, text: '正在蒸馏长歌单…' };
+    setProgress('#distill-job-progress', pr.done || 0, pr.total || 1);
+    const lab = $('#distill-progress-label');
+    if (lab) lab.textContent = pr.text || '正在蒸馏长歌单…';
+  }
+
+  const hasPlaylists = Array.isArray(data.playlists) && data.playlists.length > 0;
+  const canClick = state.loggedIn && data.canGenerate && !data.generating;
+  setBtn(btnGen, !canClick);
+  setBtn(btnHero, !canClick);
+  setBtn(btnRegen, !canClick || !hasPlaylists);
+  setBtn(btnSave, !state.loggedIn || !hasPlaylists);
+  if (btnGen) btnGen.textContent = hasPlaylists ? `再蒸馏一份 ${data.length} 首长歌单` : `生成 ${data.length} 首长歌单`;
+  if (btnHero) btnHero.textContent = hasPlaylists ? '重新蒸馏长歌单' : '生成长歌单';
+  if (hintEl) {
+    if (!state.loggedIn) hintEl.textContent = '请先扫码登录';
+    else if (data.generating) hintEl.textContent = '正在生成，请稍候…';
+    else if (!data.canGenerate) hintEl.textContent = `未达标：还差 ${data.remaining} 次`;
+    else hintEl.textContent = `将基于 ${data.completedSessions} 次听歌蒸馏与 ${data.feedbackCount} 条反馈生成`;
+  }
+
+  if (!hasPlaylists) {
+    if (latestCard) latestCard.classList.add('hidden');
+    renderProfileBlock($('#distill-profile'), $('#distill-profile-meta'), null, '完成每日推荐听歌蒸馏并生成长歌单后，这里会展示你被蒸馏出的曲风、歌手、标签、语种、节奏与氛围偏好。');
+    return;
+  }
+  const idx = Math.min(Math.max(0, ds.selected || 0), data.playlists.length - 1);
+  const pl = data.playlists[idx];
+  if (latestCard) latestCard.classList.remove('hidden');
+  const titleEl = $('#distill-latest-title');
+  const countBadge = $('#distill-latest-count');
+  const metaEl = $('#distill-latest-meta');
+  const descEl = $('#distill-latest-desc');
+  if (titleEl) titleEl.textContent = pl.title || '风格蒸馏长歌单';
+  if (countBadge) {
+    const short = Number(pl.requestedLength) > pl.tracks.length ? ` · 目标 ${pl.requestedLength} 首` : '';
+    countBadge.textContent = `${pl.tracks.length} 首${short}`;
+  }
+  if (metaEl) metaEl.textContent = `第 ${pl.playlistNo || (data.playlists.length - idx)} 份 · ${pl.date || ''} · 基于 ${pl.completedSessions || 0} 次听歌蒸馏 · ${pl.feedbackCount || 0} 条反馈`;
+  if (descEl) {
+    const snap = pl.profileSnapshot || {};
+    const genres = (snap.topGenres || []).slice(0, 3).map((g) => g && g.name).filter(Boolean).join(' / ');
+    const styleBits = [];
+    if (genres) styleBits.push(genres);
+    if (snap.topMood) styleBits.push(snap.topMood);
+    if (snap.bpmAvg) styleBits.push(`约 ${Math.round(snap.bpmAvg)} BPM`);
+    descEl.textContent = `从你沉淀出的风格（${styleBits.join(' · ') || '你的听歌口味'}）中挑选：风格契合 60% + 来源相似 40%，再扣除历史跳过原因的降权。`;
+  }
+  renderDistillHistory(data.playlists, idx);
+  renderDistillList(pl);
+  renderProfileBlock(
+    $('#distill-profile'),
+    $('#distill-profile-meta'),
+    pl.profileSnapshot || null,
+    '生成长歌单后，这里会展示这次蒸馏使用的风格画像。',
+  );
+}
+
+function renderDistillHistory(playlists, idx) {
+  const el = $('#distill-history');
+  if (!el) return;
+  if (!Array.isArray(playlists) || playlists.length <= 1) {
+    el.classList.add('hidden');
+    el.innerHTML = '';
+    return;
+  }
+  el.classList.remove('hidden');
+  el.innerHTML = playlists
+    .map((p, i) => `<button type="button" class="${i === idx ? 'active' : ''}" data-distill-select="${i}">第 ${esc(p.playlistNo || (playlists.length - i))} 份 · ${esc(p.date || '')} · ${esc(p.tracks.length)} 首</button>`)
+    .join('');
+}
+
+function renderDistillList(pl) {
+  const el = $('#distill-list');
+  if (!el) return;
+  el.innerHTML = (pl.tracks || [])
+    .map((t, i) => {
+      const genre = (t.genreKeys && t.genreKeys[0]) || (t.genres && t.genres[0]) || '';
+      const tags = [];
+      if (genre) tags.push(`<span class="tag g">${esc(genre)}</span>`);
+      if (t.bpm) tags.push(`<span class="tag bpm">${esc(t.bpm)} BPM</span>`);
+      if (t.mood) tags.push(`<span class="tag mood ${MOOD_CLASS[t.mood] || ''}">${esc(t.mood)}</span>`);
+      if (t.languages && t.languages[0]) tags.push(`<span class="tag">${esc(t.languages[0])}</span>`);
+      const score = Number.isFinite(Number(t.score)) ? `${esc(t.score)}%` : '—';
+      return `<div class="distill-row">
+        <div class="daily-idx">${esc(t.index || i + 1)}</div>
+        <div class="daily-info">
+          <div class="daily-name">${esc(t.name)}<span class="s-artist">${esc((t.artists || []).join(' / '))}</span></div>
+          <div class="daily-reason" title="${esc(t.reason || '')}">${esc(t.reason || '匹配你蒸馏出的听歌风格')}</div>
+        </div>
+        <div class="daily-tags">${tags.join('')}</div>
+        <div><span class="distill-score">${score}</span></div>
+        <div class="daily-dur">${fmtDur(t.durationMs)}</div>
+      </div>`;
+    })
+    .join('');
+}
+
+async function distillSaveConfig() {
+  const ds = state.distill;
+  if (!ds.data) return;
+  const threshold = Number($('#distill-threshold').value);
+  const length = Number($('#distill-length').value);
+  if (!Number.isFinite(threshold) || !Number.isFinite(length)) return;
+  try {
+    const res = await call('distill:config', { threshold, length });
+    applyDistillState(res);
+    toast(`已更新蒸馏设置：每 ${res.threshold} 次每日推荐生成 ${res.length} 首长歌单`, 'ok');
+  } catch (e) {
+    toast('保存蒸馏设置失败：' + e.message, 'err');
+    renderDistill();
+  }
+}
+
+async function distillGenerateActual() {
+  const ds = state.distill;
+  if (ds.data) {
+    ds.data.generating = true;
+    ds.data.error = '';
+    ds.data.progress = { stage: 'seeds', done: 0, total: 1, text: '正在蒸馏风格长歌单…' };
+    ds.selected = 0;
+    renderDistill();
+    renderDailyDistillTip();
+  }
+  try {
+    const res = await call('distill:generate');
+    ds.selected = 0;
+    applyDistillState(res);
+  } catch (e) {
+    toast('生成风格长歌单失败：' + e.message, 'err');
+    await distillLoad();
+  }
+}
+
+function distillGenerate() {
+  const ds = state.distill;
+  const data = ds.data;
+  if (!state.loggedIn) { toast('请先扫码登录', 'err'); return; }
+  if (!data || data.generating) return;
+  if (!data.canGenerate) {
+    toast(`还差 ${data.remaining} 次每日推荐听歌蒸馏，达到 ${data.threshold} 次后才能生成`, 'err');
+    return;
+  }
+  const hasPlaylists = Array.isArray(data.playlists) && data.playlists.length > 0;
+  if (!hasPlaylists) {
+    distillGenerateActual();
+    return;
+  }
+  openModalHtml({
+    title: '重新蒸馏风格长歌单',
+    html: `<p style="margin:0;line-height:1.85">将根据截至目前的全部听歌与跳过反馈重新蒸馏一份 <b>${esc(data.length)} 首</b> 新长歌单，并排除上一份长歌单里的歌曲；旧长歌单仍保留在历史里（最多 5 份）。</p>`,
+    footer: true,
+    okText: '重新蒸馏',
+    onOk: async () => {
+      closeModalSilent();
+      await distillGenerateActual();
+      return true;
+    },
+  });
+}
+
+function distillSavePlaylist() {
+  const ds = state.distill;
+  const data = ds.data;
+  if (!state.loggedIn) { toast('请先扫码登录后再新建歌单', 'err'); return; }
+  if (!data || !Array.isArray(data.playlists) || !data.playlists.length) return;
+  const idx = Math.min(Math.max(0, ds.selected || 0), data.playlists.length - 1);
+  const pl = data.playlists[idx];
+  if (!pl) return;
+  createPlaylistFlow(pl.title || '风格蒸馏长歌单', (pl.tracks || []).map((t) => t.id));
+}
+
+function bindDistillEvents() {
+  const genBtns = ['#distill-generate', '#distill-hero-generate', '#distill-regenerate'];
+  for (const sel of genBtns) {
+    const btn = $(sel);
+    if (btn) btn.addEventListener('click', distillGenerate);
+  }
+  const saveBtn = $('#distill-save-playlist');
+  if (saveBtn) saveBtn.addEventListener('click', distillSavePlaylist);
+  for (const sel of ['#distill-threshold', '#distill-length']) {
+    const el = $(sel);
+    if (el) el.addEventListener('change', distillSaveConfig);
+  }
+  const hist = $('#distill-history');
+  if (hist) {
+    hist.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-distill-select]');
+      if (!b) return;
+      state.distill.selected = Number(b.dataset.distillSelect) || 0;
+      renderDistill();
+    });
+  }
+}
+
 /* ---------------- 初始化与事件绑定 ---------------- */
 function bindEvents() {
   // 导航
@@ -1067,8 +2296,12 @@ function bindEvents() {
     $$('.nav-item').forEach((b) => b.classList.toggle('active', b === btn));
     const tab = btn.dataset.tab;
     $$('.tab-panel').forEach((p) => p.classList.toggle('active', p.dataset.panel === tab));
+    const content = $('.content');
+    if (content) content.scrollTop = 0;
     $('#page-title').textContent = btn.textContent.replace(/^[^\u4e00-\u9fa5A-Za-z]+/, '').trim() || btn.textContent.trim();
     if (tab === 'api') apiEnsureInit();
+    if (tab === 'daily') dailyEnsureInit();
+    if (tab === 'distill') distillEnsureInit();
   });
   $$('[data-goto]').forEach((b) => b.addEventListener('click', () => $(`[data-tab="${b.dataset.goto}"]`).click()));
 
@@ -1320,6 +2553,60 @@ function bindEvents() {
     createPlaylistFlow('候选篮歌单', state.api.basket.map((t) => t.id));
   });
 
+  // 每日推荐 · 听歌蒸馏
+  bindDailyEvents();
+  // 风格蒸馏 · 长歌单
+  bindDistillEvents();
+  window.studio.on('daily:progress', (p) => {
+    if (!p) return;
+    const d = state.daily;
+    if (!d.loading) return;
+    d.progress = p;
+    if (p.stage === 'candidates' || p.stage === 'meta') setProgress('#daily-progress', p.done || 0, p.total || 1);
+    else if (p.stage === 'scoring' || p.stage === 'done') setProgress('#daily-progress', 1, 1);
+    const txt = $('#daily-progress-text');
+    if (txt) txt.textContent = p.text || '正在生成今日推荐…';
+  });
+
+  window.studio.on('distill:progress', (p) => {
+    if (!p) return;
+    const ds = state.distill;
+    if (!ds.data) {
+      distillLoad();
+      return;
+    }
+    ds.data.generating = true;
+    ds.data.progress = p;
+    ds.data.error = '';
+    renderDistill();
+    renderDailyDistillTip();
+  });
+  window.studio.on('distill:done', (ev) => {
+    const ds = state.distill;
+    const st = ev && ev.state ? ev.state : ev;
+    if (!st || !Array.isArray(st.playlists)) {
+      distillLoad();
+      return;
+    }
+    ds.selected = 0;
+    applyDistillState(st);
+    const pl = st.playlists[0];
+    if (pl) toast(`${ev && ev.auto ? '自动' : ''}风格长歌单已生成：${pl.tracks.length} 首`, 'ok');
+  });
+  window.studio.on('distill:error', (ev) => {
+    const msg = (ev && ev.message) || '未知错误';
+    if (ev && ev.auto) toast('自动生成风格长歌单失败：' + msg, 'err');
+    const ds = state.distill;
+    if (ds.data) {
+      ds.data.generating = false;
+      ds.data.progress = null;
+      ds.data.error = msg;
+      renderDistill();
+      renderDailyDistillTip();
+    }
+    distillLoad();
+  });
+
   // 主进程事件
   window.studio.on('classify:progress', (p) => {
     if (!p) return;
@@ -1364,6 +2651,7 @@ async function init() {
       if (state.loggedIn) refreshPlaylistSelects();
     }
   } catch {}
+  distillEnsureInit();
 }
 
 document.addEventListener('DOMContentLoaded', init);
