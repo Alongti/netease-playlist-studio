@@ -14,6 +14,13 @@ let apiPort = 0;
 
 const isDev = process.argv.includes('--dev');
 
+// 内置播放器：每日推荐歌单由用户主动点击/结束自动续播，桌面端无需额外手势
+app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
+// 测试钩子：允许用隔离目录跑冒烟测试，避免改动真实用户配置（仅本地环境变量）
+if (process.env.STUDIO_USER_DATA) {
+  try { app.setPath('userData', path.resolve(process.env.STUDIO_USER_DATA)); } catch { /* 忽略 */ }
+}
+
 function logLine(msg) {
   const line = `[${new Date().toISOString()}] ${msg}`;
   console.log(line);
