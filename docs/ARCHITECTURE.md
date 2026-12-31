@@ -22,6 +22,7 @@
 
 | 页面 | 主进程通道 | 核心逻辑 |
 |---|---|---|
+| 每日推荐 · 听歌蒸馏 | `daily:today` / `daily:generate` / `daily:url` / `daily:event` / `daily:summary` / `daily:feedback` | `netease.recentSongs` / `similarSongs` / `recommendSongs` / `personalFm` / `songUrl` + `wikiSummary` + `electron/recommend.js`；播放器与计时在渲染层，事件通过 `daily:progress` 推送进度 |
 | 解析与重构 | `refactor:run` | `studio-core refactor`（`python/refactor.py`） |
 | 曲风标签筛选 | `classify:fetch` | `netease.wikiSummary` + `netease.songYearMap`，由 `electron/sequence.js` 的 `estimateFeatures` 估算能量 / 情绪 / 氛围 |
 | 歌单筛选器 | `playlist:get` / `playlist:create` | 渲染层勾选，写入走 weapi |
@@ -32,7 +33,7 @@
 ## 关键设计决策
 
 ### 1. 渲染进程零网络直连
-`index.html` 的 CSP 设置为 `connect-src 'none'`，渲染进程不直接访问任何远程接口，也 `fetch` 不到本地接口；所有网络操作统一由主进程完成，渲染进程只能通过 `preload.js` 暴露的白名单频道调用。这样可以避免页面内 XSS 直接窃取 Cookie 或调用写接口。
+`index.html` 的 CSP 设置为 `connect-src 'none'`，渲染进程不直接访问任何远程接口，也 `fetch` 不到本地接口；所有网络操作统一由主进程完成，渲染进程只能通过 `preload.js` 暴露的白名单频道调用。这样可以避免页面内 XSS 直接窃取 Cookie 或调用写接口。1.3.0 起 `media-src` 放行 `https: http: blob:`，仅供「每日推荐」页的内置 `<audio>` 加载网易云音频流，脚本与数据通道限制不变。
 
 ### 2. Cookie 不出主进程
 登录成功后的 Cookie 保存在主进程 `Store`（`%APPDATA%/NeteasePlaylistStudio/studio-config.json`），渲染进程只能拿到 `loggedIn` 与昵称/头像等展示信息，永远看不到 Cookie 原文。
@@ -52,6 +53,20 @@
 
 `electron/sequence.js` 用两张规则表把百科标签映射为数值特征：`GENRE_PROFILES`（曲风 → 能量 / 情绪明暗）与 `TAG_PROFILES`（推荐标签 → 能量 / 情绪明暗），BPM 也参与能量计算（权重 0.22）。能量 ≥ 0.58 且情绪 ≥ 0.5 记为「热烈」，能量 ≥ 0.58 且情绪 < 0.5 记为「力量」，其余为「治愈」/「静谧」。这些是听感估算，不是音频实测的调性或节拍分析。
 
+### 4.2 每日推荐与听歌蒸馏
+
+`electron/recommend.js` 是无 Electron 依赖的纯函数模块，流程如下：
+
+1. **种子**：`/record/recent/song` 按播放时间倒序取最近 100 首（代码内截取前 30 首做候选池，前 20 首做相似歌曲种子，权重从 1.0 逐位降到约 0.43）；最近播放不足 5 首时退回「我喜欢的音乐」。
+2. **候选**：每首种子请求 `/simi/song`（实测每首最多返回 5 首，按种子权重 × 名次衰减计相似分）；融合 `/recommend/songs`（约 30 首，保留 `recommendReason`）与 `/personal_fm`；排除最近播放过的歌、当前批次（「换一批」）或前一天歌单、时长 < 30 秒的音频，并按来源分取前 80 首进入元数据补全。
+3. **画像**：`buildTasteProfile` 把种子与历史 `completed / partial` 反馈按曲风、标签、语种、氛围、歌手加权归一化，并计算平均 BPM / 能量 / 情绪；返回的字典以原始键保存、查找时忽略大小写。
+4. **打分**：`tasteScore`（曲风 0.24、标签 0.20、歌手 0.16、氛围 0.10、语种 0.08、BPM 0.10、能量 0.07、情绪 0.05；缺失维度取中性值）+ `sourceScore`（相似歌曲 0~1、每日推荐 0.60、私人 FM 0.55，多路命中加 0.05/路）按 52% / 48% 加权，减去 `feedbackPenalty`（上限 0.85）。
+5. **挑选**：`selectDailyTracks` 贪心选择 20 首，默认同歌手 ≤ 2、主曲风 ≤ 4、同氛围 ≤ 7，并对已达上限的歌手 / 曲风 / 氛围轻微降权；同一天用日期 + 批次号做确定性抖动，保证结果可复现；候选不足时逐级放宽约束尽量凑满。
+6. **播放计时**：渲染层 `<audio>` 在 `timeupdate` 时按 `currentTime` 实际增量累计 `listenedMs`（暂停、拖动跳转、缓冲都不计入）；切换 / 暂停结算 / 播完 / 结束总结时调用 `daily:event`。分类阈值见 `classifyPlayStatus`：`ended` 或 ≥ 75% → `completed`；< 5 秒 → `skipped`；< min(60 秒, 35%) → `short`；其余 → `partial`。`mergePlayStatus` 保证已听完的歌重播跳过不降级。`unavailable` 只把 `pending` 标记为无法播放，重试成功后可正常播放。
+7. **总结与原因**：`daily:summary` 汇总统计并把当日已播放记录写入 `recommend.feedback`（`date:trackId` 去重）；`suggestFactors` 根据曲风 / 歌手 / BPM / 氛围 / 能量给出最多 5 个候选因素，映射到 `REASON_OPTIONS` 的 11 个 key。`daily:feedback` 保存确认结果并更新画像计数。
+8. **负反馈降权**：`feedbackPenalty` 对每条 `skipped / short` 记录计算：同歌手原因 +0.40、同曲风 +0.28、节奏太快 / 太慢按被跳过歌曲 BPM 比较 +0.18、太吵 / 太安静按候选能量 +0.18、同氛围 +0.14、听腻 / 唱腔针对同歌手 / 同曲风 +0.10；单条上限 0.45；`mood_now` 不产生惩罚；无明确原因时同歌手 +0.16 / 同曲风 +0.04 作为弱信号。
+9. **播放链接**：`netease.songUrl` 先请求 `/song/url`（eapi，`br=128000`），失败或无链接时再降级 `/song/url/v1`；返回空则标记不可播放并自动跳下一首。渲染层经 CSP `media-src` 直接播放 CDN 音频流（不携带 Cookie）。
+
 ### 5. 端口与单实例
 - 应用使用 `app.requestSingleInstanceLock()` 保证只运行一个实例。
 - 本地 API 在 3000、3011–3016、3018–3020 中挑选第一个可用端口，只在 `127.0.0.1` 监听。
@@ -65,7 +80,7 @@
 
 | 路径 | 内容 |
 |---|---|
-| `%APPDATA%/NeteasePlaylistStudio/studio-config.json` | 登录 Cookie 与昵称/头像（仅本机） |
+| `%APPDATA%/NeteasePlaylistStudio/studio-config.json` | 登录 Cookie 与昵称/头像、每日推荐歌单与听歌 / 跳过反馈（`daily`、`recommend` 字段，仅本机） |
 | `文档/NeteasePlaylistStudio/重构报告/<时间戳>/` | `report.md`、`analysis.csv`、`restructured_plan.json` |
 | `文档/NeteasePlaylistStudio/风格分组报告/<时间戳>/` | `歌单风格分组.html`、`歌单风格分组.md`、`_state/` |
 | `文档/NeteasePlaylistStudio/衔接排序/<时间戳>/` | `sequence_report.md`、`sequence.csv`、`sequence_plan.json`、`sequence_input.json` |
@@ -74,6 +89,7 @@
 
 - `tests/util.test.js`：Cookie 规范化、歌单输入解析、歌曲百科解析、weapi 输出格式。
 - `tests/sequence.test.js`：能量 / 情绪 / 氛围估算、年份换算、衔接特征记录整理。
+- `tests/recommend.test.js`：播放行为分类、画像蒸馏、正负反馈降权、候选打分、多样性挑选、原因归纳、听歌总结与 Store 持久化 / 旧配置兼容。
 - `tests/test_python_core.py`：`studio-core` 的 `version` 与 `style-report` 端到端测试。
 - `tests/test_sequence.py`：衔接排序的 8 种模式、距离计算、建议文案与输出文件。
-- 冒烟测试：设置 `STUDIO_SMOKE=1` 启动应用（窗口隐藏、不抢占前台焦点），主进程在窗口加载完成后写入 `smoke-result.json` 并退出；可选 `STUDIO_SMOKE_EVAL` 在渲染层执行一段 JS 做端到端验证，`STUDIO_SCREENSHOT` 保存截图。
+- 冒烟测试：设置 `STUDIO_SMOKE=1` 启动应用（窗口隐藏、不抢占前台焦点），主进程在窗口加载完成后写入 `smoke-result.json` 并退出；可选 `STUDIO_SMOKE_EVAL` 在渲染层执行一段 JS 做端到端验证，`STUDIO_SCREENSHOT` 保存截图，`STUDIO_USER_DATA` 可指定隔离的用户数据目录（避免触碰真实登录配置）。
