@@ -1,0 +1,68 @@
+name: Sync v1.4.0 files
+
+on:
+  push:
+    branches:
+      - release-v1.4.0
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: release-v1.4.0
+          fetch-depth: 0
+
+      - name: Download updated files and verify sizes
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 5 --retry-delay 2 -o CHANGELOG.md "https://aka.doubaocdn.com/s/e6PyCpyDyK"
+          curl -fsSL --retry 5 --retry-delay 2 -o README.md "https://aka.doubaocdn.com/s/2VKbOeD7tT"
+          curl -fsSL --retry 5 --retry-delay 2 -o SECURITY.md "https://aka.doubaocdn.com/s/sfVjCwK2f5"
+          curl -fsSL --retry 5 --retry-delay 2 -o docs/ARCHITECTURE.md "https://aka.doubaocdn.com/s/Y3U82qBUST"
+          curl -fsSL --retry 5 --retry-delay 2 -o docs/PRIVACY.md "https://aka.doubaocdn.com/s/Qi4v7VnnW8"
+          curl -fsSL --retry 5 --retry-delay 2 -o electron/ipc.js "https://aka.doubaocdn.com/s/RzHT2qefWA"
+          curl -fsSL --retry 5 --retry-delay 2 -o electron/preload.js "https://aka.doubaocdn.com/s/hU8x3j1qer"
+          curl -fsSL --retry 5 --retry-delay 2 -o electron/recommend.js "https://aka.doubaocdn.com/s/9sE56qzNCN"
+          curl -fsSL --retry 5 --retry-delay 2 -o electron/store.js "https://aka.doubaocdn.com/s/f1aZvbCIm1"
+          curl -fsSL --retry 5 --retry-delay 2 -o package.json "https://aka.doubaocdn.com/s/BI2iknCnMd"
+          curl -fsSL --retry 5 --retry-delay 2 -o python/studio_core.py "https://aka.doubaocdn.com/s/Ldn9xSqjPU"
+          curl -fsSL --retry 5 --retry-delay 2 -o renderer/app.js "https://aka.doubaocdn.com/s/89nIVI00aH"
+          curl -fsSL --retry 5 --retry-delay 2 -o renderer/index.html "https://aka.doubaocdn.com/s/V7TGxeMmYV"
+          curl -fsSL --retry 5 --retry-delay 2 -o renderer/styles.css "https://aka.doubaocdn.com/s/CSkKTULGh0"
+          curl -fsSL --retry 5 --retry-delay 2 -o tests/recommend.test.js "https://aka.doubaocdn.com/s/WIw1cH2yIM"
+          check() { actual=$(stat -c%s "$1"); if [ "$actual" != "$2" ]; then echo "size mismatch $1: $actual != $2"; exit 1; fi; echo "ok $1 ($actual bytes)"; }
+          check CHANGELOG.md 12284
+          check README.md 12173
+          check SECURITY.md 1578
+          check docs/ARCHITECTURE.md 15011
+          check docs/PRIVACY.md 2669
+          check electron/ipc.js 53497
+          check electron/preload.js 1598
+          check electron/recommend.js 24018
+          check electron/store.js 3899
+          check package.json 1479
+          check python/studio_core.py 4088
+          check renderer/app.js 110503
+          check renderer/index.html 38175
+          check renderer/styles.css 35986
+          check tests/recommend.test.js 23412
+
+      - name: Commit files, tag v1.4.0 and push
+        shell: bash
+        run: |
+          set -euo pipefail
+          git rm .github/workflows/sync-v140.yml
+          git config user.name "Alongti"
+          git config user.email "alongti@local"
+          git add CHANGELOG.md README.md SECURITY.md docs/ARCHITECTURE.md docs/PRIVACY.md electron/ipc.js electron/preload.js electron/recommend.js electron/store.js package.json python/studio_core.py renderer/app.js renderer/index.html renderer/styles.css tests/recommend.test.js
+          git commit -m "feat: style distillation homepage with long playlist milestones for v1.4.0"
+          git tag -a v1.4.0 -m "v1.4.0: 风格蒸馏主页 - 每日推荐累计达标自动生成长期风格长歌单"
+          git push origin HEAD:release-v1.4.0
+          git push origin refs/tags/v1.4.0
