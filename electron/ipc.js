@@ -7,6 +7,7 @@ const { normalizeCookieString, parsePlaylistSource, chunk } = require('./util');
 const netease = require('./netease');
 const { runCore } = require('./python');
 const { estimateFeatures, yearFromPublishTime, buildSequenceTrack, round2 } = require('./sequence');
+const recommend = require('./recommend');
 
 const REFACTOR_MODES = new Set(['lang-era', 'lang', 'era', 'dedupe', 'none']);
 const REFACTOR_SORTS = new Set(['original', 'pop', 'year', 'duration']);
@@ -354,6 +355,391 @@ function registerIpc({ store, getApiPort, getWindow }) {
     if (!fs.existsSync(planPath)) throw new Error('衔接排序完成但未找到输出文件');
     const plan = JSON.parse(fs.readFileSync(planPath, 'utf8'));
     return { dir: outDir, reportPath: path.join(outDir, 'sequence_report.md'), csvPath: path.join(outDir, 'sequence.csv'), planPath, plan };
+  });
+
+  // ---------------- 每日推荐 · 听歌蒸馏 ----------------
+  const wikiOf = (id) => wikiCache.get(Number(id)) || { genres: [], tags: [], languages: [], bpm: null };
+  const fetchWikiBatch = async (ids, cookie, onProgress) => {
+    const list = [...new Set((ids || []).map(Number).filter((n) => Number.isFinite(n) && n > 0))];
+    const missing = list.filter((id) => !wikiCache.has(id));
+    let done = 0;
+    const total = missing.length;
+    if (onProgress && total > 0) onProgress(0, total);
+    if (total > 0) {
+      await runPool(missing, 6, async (id) => {
+        try {
+          wikiCache.set(id, await netease.wikiSummary(id, cookie));
+        } catch (e) {
+          wikiCache.set(id, { genres: [], tags: [], languages: [], bpm: null, error: (e && e.message) || String(e) });
+        }
+        done += 1;
+        if (onProgress) onProgress(done, total);
+      });
+    }
+    return list;
+  };
+
+  const dailyReasonText = (source, track) => {
+    const parts = [];
+    if (source.simiSeedName) parts.push(`与最近常听的《${source.simiSeedName}》相似`);
+    if (source.fromRecommend) parts.push(source.recommendReason ? `网易云每日推荐 · ${source.recommendReason}` : '来自网易云每日推荐');
+    else if (source.fromFm) parts.push('来自私人 FM');
+    if (!parts.length) parts.push('匹配你的听歌口味');
+    return parts.join('；');
+  };
+
+  const buildDailySession = async (cookie, { excludeIds = [], batchNo = 1 } = {}) => {
+    const today = recommend.localDateStr();
+    const recStore = store.recommend;
+    const feedback = recStore.feedback || [];
+    const prevIds = new Set((excludeIds || []).map(Number));
+
+    send('daily:progress', { stage: 'seeds', done: 0, total: 1, text: '正在读取最近播放记录…' });
+    let recent = [];
+    try {
+      recent = await netease.recentSongs(cookie, 100);
+    } catch (e) {
+      recent = [];
+    }
+    const recentIds = new Set(recent.map((t) => t.id));
+    let seedPool = recent.slice(0, 30);
+    let seedSource = '最近播放';
+    if (seedPool.length < 5) {
+      // 最近播放太少时，退回「我喜欢的音乐」当基准
+      try {
+        let profile = store.profile;
+        if (!profile || !profile.uid) {
+          profile = await netease.account(cookie);
+          store.setSession(cookie, profile);
+        }
+        const all = await netease.userPlaylists(cookie, profile.uid);
+        const liked = all.find((p) => p.specialType === 5);
+        if (liked) {
+          const detail = await netease.playlistDetail(liked.id, cookie);
+          if (detail.tracks.length > seedPool.length) {
+            seedPool = detail.tracks.slice(0, 30);
+            seedSource = '我喜欢的音乐';
+          }
+        }
+      } catch {
+        /* 忽略，继续用已有的种子 */
+      }
+    }
+    if (!seedPool.length) throw new Error('最近播放和「我喜欢的音乐」都是空的，先去网易云听几首歌再来吧');
+
+    const seedTop = seedPool.slice(0, 20).map((track, idx) => ({ track, weight: Math.round((1 - idx * 0.03) * 100) / 100 }));
+    send('daily:progress', { stage: 'seeds', done: 1, total: 1, text: `基准：${seedSource} ${recent.length} 首，开始匹配相似歌曲…` });
+
+    // 候选池：相似歌曲（每首种子最多 5 首）+ 每日推荐 + 私人 FM
+    const cand = new Map();
+    const addCand = (song, patch = {}) => {
+      const id = Number(song && song.id);
+      if (!(id > 0) || !song.name) return;
+      if (recentIds.has(id) || prevIds.has(id)) return;
+      if (song.durationMs && song.durationMs < 30000) return;
+      let entry = cand.get(id);
+      if (!entry) {
+        entry = { track: { ...song }, source: { simiScore: 0, simiSeedName: '', fromRecommend: false, recommendReason: '', fromFm: false, kinds: {} } };
+        cand.set(id, entry);
+      } else {
+        if (!entry.track.coverUrl && song.coverUrl) entry.track.coverUrl = song.coverUrl;
+        if (!entry.track.publishTime && song.publishTime) entry.track.publishTime = song.publishTime;
+      }
+      const s = entry.source;
+      if (patch.simiScore) {
+        if (patch.simiScore > s.simiScore) {
+          s.simiScore = patch.simiScore;
+          s.simiSeedName = patch.simiSeedName || s.simiSeedName;
+        }
+        s.kinds.simi = true;
+      }
+      if (patch.fromRecommend) {
+        s.fromRecommend = true;
+        s.kinds.recommend = true;
+        if (patch.recommendReason) s.recommendReason = patch.recommendReason;
+      }
+      if (patch.fromFm) {
+        s.fromFm = true;
+        s.kinds.fm = true;
+      }
+    };
+
+    let simiDone = 0;
+    await runPool(seedTop, 4, async (seed, rank) => {
+      try {
+        const songs = await netease.similarSongs(seed.track.id, cookie);
+        songs.forEach((s, idx) => {
+          const simiScore = Math.min(1, seed.weight * Math.max(0.35, 1 - 0.1 * idx));
+          addCand(s, { simiScore, simiSeedName: seed.track.name });
+        });
+      } catch {
+        /* 单首种子失败不影响整体 */
+      }
+      simiDone += 1;
+      send('daily:progress', { stage: 'candidates', done: simiDone, total: seedTop.length, text: `正在匹配相似歌曲（${simiDone}/${seedTop.length}）` });
+    });
+
+    try {
+      const recSongs = await netease.recommendSongs(cookie);
+      for (const s of recSongs) addCand(s, { fromRecommend: true, recommendReason: s.recommendReason || '' });
+    } catch {
+      /* 每日推荐接口失败时只依赖相似歌曲 */
+    }
+    try {
+      const fmSongs = await netease.personalFm(cookie);
+      for (const s of fmSongs) addCand(s, { fromFm: true });
+    } catch {
+      /* 私人 FM 失败可忽略 */
+    }
+
+    const pool = [...cand.values()]
+      .map((c) => ({ ...c, pre: recommend.sourceScore({ ...c.source, paths: Object.keys(c.source.kinds).length }) }))
+      .sort((a, b) => b.pre - a.pre)
+      .slice(0, 80);
+    if (!pool.length) throw new Error('没有找到可推荐的候选歌曲，请稍后再试');
+
+    send('daily:progress', { stage: 'meta', done: 0, total: pool.length + seedTop.length, text: '正在分析曲风 / 标签 / BPM…' });
+    const metaIds = [...new Set([...seedTop.map((s) => s.track.id), ...pool.map((p) => p.track.id)])];
+    await fetchWikiBatch(metaIds, cookie, (done, total) => {
+      send('daily:progress', { stage: 'meta', done, total: Math.max(total, 1), text: `正在分析曲风 / 标签 / BPM（${done}/${total}）` });
+    });
+    let years = {};
+    try { years = await netease.songYearMap(metaIds, cookie); } catch { years = {}; }
+
+    const buildFeature = (track) => recommend.toFeatureTrack(track, { ...wikiOf(track.id), year: years[String(track.id)] || null });
+    const seedTracks = seedTop.map(({ track, weight }) => ({ ...buildFeature(track), weight }));
+    const profile = recommend.buildTasteProfile({ seedTracks, feedback });
+
+    send('daily:progress', { stage: 'scoring', done: 0, total: 1, text: '正在按口味画像打分并挑选 20 首…' });
+    const scored = pool.map((p) => {
+      const ft = buildFeature(p.track);
+      const source = { ...p.source, paths: Object.keys(p.source.kinds).length };
+      const sc = recommend.scoreCandidate({ ...ft, source }, profile, feedback);
+      return { ...ft, score: sc.score, scoreParts: sc, reasonText: dailyReasonText(p.source, ft) };
+    });
+    const picked = recommend.selectDailyTracks(scored, { limit: 20, seed: `${today}#${batchNo}` });
+    if (!picked.length) throw new Error('推荐评分结果为空，请稍后再试');
+
+    const tracks = picked.map((t, idx) => ({
+      index: idx + 1,
+      id: t.id,
+      name: t.name,
+      artists: t.artists,
+      album: t.album,
+      durationMs: t.durationMs,
+      coverUrl: t.coverUrl || '',
+      genres: t.genres,
+      genreKeys: t.genreKeys,
+      tags: t.tags,
+      languages: t.languages,
+      bpm: t.bpm,
+      year: t.year,
+      energy: t.energy,
+      valence: t.valence,
+      mood: t.mood,
+      reason: t.reasonText,
+      score: Math.round(Number(t.score) * 100),
+      play: { status: 'pending', listenedMs: 0, ratio: 0, plays: 0, updatedAt: 0 },
+      feedback: null,
+    }));
+
+    const daily = {
+      date: today,
+      batchNo,
+      createdAt: Date.now(),
+      status: 'active',
+      seedSource,
+      seedCount: seedTracks.length,
+      recentCount: recent.length,
+      profileSnapshot: { ...recommend.summarizeProfile(profile, feedback), seedSource, recentCount: recent.length },
+      tracks,
+    };
+    send('daily:progress', { stage: 'done', done: 1, total: 1, text: `今日 ${tracks.length} 首推荐已生成` });
+    return daily;
+  };
+
+  let dailyJob = null;
+  const runDailyJob = (worker) => {
+    if (dailyJob) return dailyJob;
+    dailyJob = Promise.resolve().then(worker).finally(() => { dailyJob = null; });
+    return dailyJob;
+  };
+  const dailyMeta = () => ({ reasonOptions: recommend.REASON_OPTIONS, reasonLabels: recommend.REASON_LABELS });
+
+  handle('daily:today', async () => {
+    const cookie = requireLogin();
+    const today = recommend.localDateStr();
+    const existing = store.daily;
+    if (existing && existing.date === today && Array.isArray(existing.tracks) && existing.tracks.length) {
+      const summary = existing.status === 'summary' ? recommend.summarizeSession(existing.tracks) : null;
+      return { daily: existing, profile: existing.profileSnapshot || null, generated: false, summary, ...dailyMeta() };
+    }
+    return runDailyJob(async () => {
+      const again = store.daily;
+      if (again && again.date === today && Array.isArray(again.tracks) && again.tracks.length) {
+        const summary = again.status === 'summary' ? recommend.summarizeSession(again.tracks) : null;
+        return { daily: again, profile: again.profileSnapshot || null, generated: false, summary, ...dailyMeta() };
+      }
+      const prev = store.daily;
+      const excludeIds = prev && Array.isArray(prev.tracks) ? prev.tracks.map((t) => t.id) : [];
+      const daily = await buildDailySession(cookie, { excludeIds, batchNo: 1 });
+      store.setDaily(daily);
+      return { daily, profile: daily.profileSnapshot || null, generated: true, ...dailyMeta() };
+    });
+  });
+
+  handle('daily:generate', async () => {
+    const cookie = requireLogin();
+    return runDailyJob(async () => {
+      const prev = store.daily;
+      const today = recommend.localDateStr();
+      const sameDay = Boolean(prev && prev.date === today && Array.isArray(prev.tracks));
+      const excludeIds = sameDay ? prev.tracks.map((t) => t.id) : [];
+      const batchNo = sameDay ? (Number(prev.batchNo) || 1) + 1 : 1;
+      const daily = await buildDailySession(cookie, { excludeIds, batchNo });
+      store.setDaily(daily);
+      return { daily, profile: daily.profileSnapshot || null, generated: true, ...dailyMeta() };
+    });
+  });
+
+  handle('daily:url', async ({ id }) => {
+    const sid = Number(id);
+    if (!Number.isFinite(sid) || sid <= 0) throw new Error('歌曲 ID 不合法');
+    return await netease.songUrl(sid, store.cookie, 128000);
+  });
+
+  handle('daily:event', async ({ trackId, listenedMs = 0, durationMs = 0, status = 'skipped', ended = false }) => {
+    const daily = store.daily;
+    if (!daily || !Array.isArray(daily.tracks)) throw new Error('还没有生成今日推荐');
+    const track = daily.tracks.find((t) => Number(t.id) === Number(trackId));
+    if (!track) throw new Error('今日推荐里没有这首歌');
+    let st = String(status || 'skipped');
+    if (ended) st = 'completed';
+    if (!recommend.PLAY_STATUSES.includes(st) || st === 'pending') throw new Error('不支持的播放状态：' + st);
+    const dur = Number(durationMs) > 0 ? Number(durationMs) : Number(track.durationMs) || 0;
+    const listened = Math.max(0, Math.round(Number(listenedMs) || 0));
+    const ratio = dur > 0 ? Math.min(1, round2(listened / dur)) : 0;
+    const prev = track.play || { status: 'pending', listenedMs: 0, ratio: 0, plays: 0 };
+    const merged = recommend.mergePlayStatus(prev.status, st);
+    const keepPrevBest = prev.status === 'completed' && merged === 'completed';
+    track.play = {
+      status: merged,
+      listenedMs: keepPrevBest ? Math.max(Number(prev.listenedMs) || 0, listened) : listened,
+      ratio: keepPrevBest ? Math.max(Number(prev.ratio) || 0, ratio) : ratio,
+      plays: (Number(prev.plays) || 0) + 1,
+      updatedAt: Date.now(),
+    };
+    store.setDaily(daily);
+    return { trackId: track.id, play: track.play };
+  });
+
+  handle('daily:summary', async () => {
+    const daily = store.daily;
+    if (!daily || !Array.isArray(daily.tracks) || !daily.tracks.length) throw new Error('还没有今日推荐，请先刷新每日推荐');
+    const summary = recommend.summarizeSession(daily.tracks);
+    const rec = store.recommend;
+    const existingKeys = new Set(rec.feedback.map((r) => `${r.date}:${r.trackId}`));
+    let added = 0;
+    for (const t of daily.tracks) {
+      const pl = t.play || {};
+      if (!['completed', 'partial', 'short', 'skipped'].includes(pl.status)) continue;
+      const key = `${daily.date}:${t.id}`;
+      if (existingKeys.has(key)) continue;
+      rec.feedback.push({
+        date: daily.date,
+        trackId: t.id,
+        name: t.name,
+        artists: t.artists,
+        genres: t.genres,
+        genreKeys: t.genreKeys,
+        tags: t.tags,
+        languages: t.languages,
+        bpm: t.bpm,
+        energy: t.energy,
+        valence: t.valence,
+        mood: t.mood,
+        durationMs: t.durationMs,
+        status: pl.status,
+        listenedMs: pl.listenedMs || 0,
+        reasons: [],
+        confirmed: null,
+        note: '',
+        createdAt: Date.now(),
+      });
+      existingKeys.add(key);
+      added += 1;
+    }
+    const sessionKey = `${daily.date}#${daily.batchNo || 1}`;
+    if (!rec.sessions.some((s) => `${s.date}#${s.batchNo || 1}` === sessionKey)) {
+      rec.sessions.push({
+        date: daily.date,
+        batchNo: daily.batchNo || 1,
+        total: summary.total,
+        completed: summary.completed,
+        partial: summary.partial,
+        short: summary.short,
+        skipped: summary.skipped,
+        unavailable: summary.unavailable,
+        pending: summary.pending,
+        avgRatio: summary.avgRatio,
+        at: Date.now(),
+      });
+    }
+    store.setRecommend(rec);
+    daily.status = 'summary';
+    daily.summaryAt = Date.now();
+    if (daily.profileSnapshot) {
+      daily.profileSnapshot.feedbackCount = rec.feedback.length;
+      daily.profileSnapshot.explicitCount = rec.feedback.filter((f) => Array.isArray(f.reasons) && f.reasons.length).length;
+      daily.profileSnapshot.positiveCount = rec.feedback.filter((f) => f.status === 'completed' || f.status === 'partial').length;
+    }
+    store.setDaily(daily);
+    return { summary, daily, profile: daily.profileSnapshot || null, ...dailyMeta() };
+  });
+
+  handle('daily:feedback', async ({ trackId, confirmed = true, reasons = [], note = '' } = {}) => {
+    const daily = store.daily;
+    if (!daily || !Array.isArray(daily.tracks)) throw new Error('还没有今日推荐');
+    const track = daily.tracks.find((t) => Number(t.id) === Number(trackId));
+    if (!track) throw new Error('今日推荐里没有这首歌');
+    const cleanReasons = recommend.sanitizeReasons(reasons);
+    const cleanNote = String(note || '').trim().slice(0, 200);
+    track.feedback = { confirmed: confirmed !== false, reasons: cleanReasons, note: cleanNote, at: Date.now() };
+    const rec = store.recommend;
+    const idx = rec.feedback.findIndex((r) => r.date === daily.date && Number(r.trackId) === Number(trackId));
+    const patch = { reasons: cleanReasons, confirmed: confirmed !== false, note: cleanNote, updatedAt: Date.now() };
+    if (idx >= 0) {
+      rec.feedback[idx] = { ...rec.feedback[idx], ...patch };
+    } else {
+      const pl = track.play || {};
+      rec.feedback.push({
+        date: daily.date,
+        trackId: track.id,
+        name: track.name,
+        artists: track.artists,
+        genres: track.genres,
+        genreKeys: track.genreKeys,
+        tags: track.tags,
+        languages: track.languages,
+        bpm: track.bpm,
+        energy: track.energy,
+        valence: track.valence,
+        mood: track.mood,
+        durationMs: track.durationMs,
+        status: pl.status && pl.status !== 'pending' ? pl.status : 'skipped',
+        listenedMs: pl.listenedMs || 0,
+        createdAt: Date.now(),
+        ...patch,
+      });
+    }
+    store.setRecommend(rec);
+    if (daily.profileSnapshot) {
+      daily.profileSnapshot.feedbackCount = rec.feedback.length;
+      daily.profileSnapshot.explicitCount = rec.feedback.filter((f) => Array.isArray(f.reasons) && f.reasons.length).length;
+      daily.profileSnapshot.positiveCount = rec.feedback.filter((f) => f.status === 'completed' || f.status === 'partial').length;
+    }
+    store.setDaily(daily);
+    return { ok: true, trackId: track.id, feedback: track.feedback, profile: daily.profileSnapshot || null, feedbackCount: rec.feedback.length };
   });
 
   // ---------------- 内置接口工具箱 ----------------
