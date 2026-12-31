@@ -2,6 +2,21 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [2.1.0] - 2027-01-01
+
+### 新增
+
+- **网易云加密下载文件（`.ncm`）内置解码**：直接扫描并播放网易云音乐下载的独家 `.ncm` 文件，无需手动转换。
+  - 新增 `electron/ncm.js`：纯 Node 实现（无原生依赖）—— 按 NCM 结构解析主密钥（异或 0x64 + AES-128-ECB）、元数据（异或 0x63 → Base64 → AES-128-ECB → JSON）、CRC / 保留位、内嵌封面与音频起始偏移；用 RC4 变体 KSA 生成 256 字节密钥盒，按位置相关的密钥流逐字节异或解密，因此支持从任意音频偏移随机访问（Range 拖动即点即播）。
+  - **扫描**：`local-library` 将 `.ncm` 纳入音频扩展名，扫描时只读文件头，用 NCM 元数据填充标题 / 歌手（多位歌手用 `/` 连接）/ 专辑 / 时长 / 码率，并按真实编码格式（如 `flac`、`mp3`）写入曲库索引的新字段 `format`、`encrypted: 'ncm'`；内嵌封面缓存到 `local-covers/`，同名 `.lrc` 歌词照常识别。损坏的 `.ncm` 退回文件名显示，不阻塞曲库扫描。
+  - **播放**：`studio-local://track/<id>` 对 `.ncm` 边读边解密（支持 `Range`：200 / 206 / 416，`Content-Range` 与 `Content-Length` 正确，`Content-Type` 按真实格式返回 audio/flac、audio/mpeg 等），解密只在内存流中进行、不把解密结果落盘；切歌 / 拖动进度条 / 上下首与普通本地歌曲体验一致。
+  - **界面**：本地曲库列表的格式标签显示 `NCM·FLAC` 等（悬停说明「网易云加密文件，播放时由内置解码器实时解密」），播放器音质栏显示「NCM 解码 · FLAC」；文件损坏或不是有效 NCM 时提示「NCM 文件已损坏或不是有效的网易云加密文件，无法解码」。
+  - 新增 `tests/ncm.test.js`（6 项）：构造加密 NCM 夹具验证元数据 / 封面 / 音频解密、流式与分段 Range 解密一致、扫描入库（标题 / 歌手 / 格式 / 时长 / 封面 / 歌词）与 Store 字段保留、损坏文件兜底。`npm test` 现共 61 项 Node 测试。
+
+### 变更
+
+- 应用与本地核心版本号升级到 2.1.0，打包产物更名为 `NeteasePlaylistStudio-Setup-2.1.0.exe` 与 `NeteasePlaylistStudio-2.1.0-win-x64.zip`。
+
 ## [2.0.0] - 2027-01-01
 
 ### 新增

@@ -84,6 +84,8 @@ function normalizeLocal(raw) {
         album: typeof t.album === 'string' ? t.album : '',
         year: typeof t.year === 'string' ? t.year : '',
         ext: typeof t.ext === 'string' ? t.ext : '',
+        format: typeof t.format === 'string' ? t.format : (typeof t.ext === 'string' ? t.ext : ''),
+        encrypted: t.encrypted === 'ncm' ? 'ncm' : '',
         size: Number(t.size) || 0,
         durationMs: Number(t.durationMs) || 0,
         coverExt: typeof t.coverExt === 'string' ? t.coverExt : '',

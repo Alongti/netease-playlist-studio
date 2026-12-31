@@ -4,6 +4,8 @@ const fs = require('fs');
 const path = require('path');
 const { app, BrowserWindow, Menu, shell, dialog, protocol, net } = require('electron');
 const { pathToFileURL } = require('url');
+const { Readable } = require('stream');
+const ncm = require('./ncm');
 const { Store } = require('./store');
 const { startApiServer } = require('./api-server');
 const netease = require('./netease');
@@ -26,6 +28,54 @@ protocol.registerSchemesAsPrivileged([
   { scheme: 'studio-local', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } },
 ]);
 
+const ncmHeaderCache = new Map();
+
+function getNcmHeader(track) {
+  const stat = fs.statSync(track.path);
+  const cached = ncmHeaderCache.get(track.path);
+  if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) return cached.header;
+  const header = ncm.readNcmHeader(track.path);
+  ncmHeaderCache.set(track.path, { mtimeMs: stat.mtimeMs, size: stat.size, header });
+  if (ncmHeaderCache.size > 24) ncmHeaderCache.delete(ncmHeaderCache.keys().next().value);
+  return header;
+}
+
+/** NCM 加密曲目：按 Range 边读边解密，支持进度条跳转 */
+function serveNcmTrack(track, request) {
+  const header = getNcmHeader(track);
+  const total = header.size - header.audioOffset;
+  if (!(total > 0)) return new Response('Range Not Satisfiable', { status: 416 });
+  let start = 0;
+  let end = total - 1;
+  let status = 200;
+  const range = request.headers.get('range');
+  if (range) {
+    const m = /^bytes=(\d*)-(\d*)$/.exec(String(range).trim());
+    if (m) {
+      if (m[1] === '' && m[2] !== '') {
+        const suffix = Math.max(0, Number(m[2]) || 0);
+        start = Math.max(0, total - suffix);
+      } else {
+        start = Number(m[1]) || 0;
+      }
+      if (m[2] !== '') end = Math.min(total - 1, Number(m[2]));
+      if (start > end || start >= total) {
+        return new Response('Range Not Satisfiable', { status: 416, headers: { 'Content-Range': `bytes */${total}` } });
+      }
+      status = 206;
+    }
+  }
+  const stream = ncm.createNcmAudioStream(track.path, header, start, end);
+  const headers = {
+    'Content-Type': ncm.mimeForFormat(header.format),
+    'Content-Length': String(end - start + 1),
+    'Accept-Ranges': 'bytes',
+    'Cache-Control': 'no-store',
+  };
+  if (status === 206) headers['Content-Range'] = `bytes ${start}-${end}/${total}`;
+  return new Response(Readable.toWeb(stream), { status, headers });
+}
+
 function registerLocalMediaProtocol() {
   protocol.handle('studio-local', async (request) => {
     try {
@@ -34,6 +84,10 @@ function registerLocalMediaProtocol() {
       const id = decodeURIComponent(url.pathname.replace(/^\//, ''));
       const track = store && store.local.tracks.find((t) => t.id === id);
       if (!track) return new Response('Not Found', { status: 404 });
+      if (kind === 'track' && (track.encrypted === 'ncm' || ncm.isNcmPath(track.path))) {
+        if (!fs.existsSync(track.path)) return new Response('Not Found', { status: 404 });
+        return serveNcmTrack(track, request);
+      }
       let filePath = '';
       if (kind === 'track') filePath = track.path;
       else if (kind === 'cover' && track.coverExt) filePath = path.join(app.getPath('userData'), 'local-covers', track.id + track.coverExt);

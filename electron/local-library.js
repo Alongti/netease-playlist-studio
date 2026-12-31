@@ -8,8 +8,10 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const ncm = require('./ncm');
 
-const AUDIO_EXTS = new Set(['.mp3', '.flac', '.wav', '.m4a', '.aac', '.ogg', '.opus', '.wma', '.ape', '.aiff', '.aif']);
+// .ncm 为网易云音乐加密下载格式，由 electron/ncm.js 内置解码
+const AUDIO_EXTS = new Set(['.mp3', '.flac', '.wav', '.m4a', '.aac', '.ogg', '.opus', '.wma', '.ape', '.aiff', '.aif', '.ncm']);
 const MAX_COVER_BYTES = 8 * 1024 * 1024;
 const MAX_HEAD_BYTES = 12 * 1024 * 1024;
 
@@ -357,8 +359,31 @@ function scanFolders(folders, opts = {}) {
     const file = files[i];
     const id = fileId(file);
     const fallback = parseFileName(file);
+    const ext = path.extname(file).slice(1).toLowerCase();
     let tags = { title: '', artist: '', album: '', year: '', cover: null };
-    try { tags = extractTags(file); } catch { /* 标签读取失败时退回文件名 */ }
+    let encrypted = '';
+    let format = ext === 'ncm' ? '' : ext;
+    let durationMs = 0;
+    if (ext === 'ncm') {
+      encrypted = 'ncm';
+      try {
+        const header = ncm.readNcmHeader(file);
+        const m = ncm.metaToTrackMeta(header.meta);
+        tags = {
+          title: m.title,
+          artist: m.artist,
+          album: m.album,
+          year: '',
+          cover: header.cover ? { mime: header.coverMime, data: header.cover } : null,
+        };
+        format = m.format || 'mp3';
+        durationMs = m.durationMs || 0;
+      } catch {
+        /* 损坏的 NCM 退回文件名，播放时再提示解码失败 */
+      }
+    } else {
+      try { tags = extractTags(file); } catch { /* 标签读取失败时退回文件名 */ }
+    }
     let size = 0;
     try { size = fs.statSync(file).size; } catch { /* 忽略 */ }
     let coverExt = '';
@@ -374,9 +399,11 @@ function scanFolders(folders, opts = {}) {
       artist: tags.artist || fallback.artist || '未知歌手',
       album: tags.album || '',
       year: tags.year || '',
-      ext: path.extname(file).slice(1).toLowerCase(),
+      ext,
+      format,
+      encrypted,
       size,
-      durationMs: 0,
+      durationMs,
       coverExt,
       hasLyrics: Boolean(lyricsPathFor(file)),
       addedAt: now,
