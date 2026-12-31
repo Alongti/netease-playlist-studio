@@ -2,6 +2,26 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [2.0.1] - 2027-01-01
+
+### 新增
+
+- **更多平台加密下载格式内置解码**：除已有的网易云 `.ncm` 外，本地曲库现在可直接扫描、读标签并边读边解密播放 QQ 音乐 / 酷狗 / 酷我 / 虾米 / QQ TM 的加密下载文件，全程纯 Node 实现（无原生依赖、不联网、不生成解密副本）。
+  - `electron/qmc.js` —— **QQ 音乐 QMC**（`.qmc0/.qmc2/.qmc3/.qmcflac/.qmcogg/.qmcra/.qmca/.bkcmp3/.bkcflac/.tkm` 与 `.mflac/.mflac0/.mflac1/.mgg/.mgg0/.mgg1/.mggl`）：解析文件尾 QTag / key 信息，支持静态密码、Map v2 与 RC4 三种密码，支持任意偏移流式解密。限制：仅实现单层 V1 TEA EKey，不含 `QQMusic EncV2,Key:` 双层加密 EKey 与需要联网取密钥的 STag 尾部（遇到会抛出明确中文错误）；`qmcra` 无可靠格式依据由嗅探兜底。
+  - `electron/kgm.js` —— **酷狗 KGM / KGMA / VPR**：解析 KGM/VPR 文件头与 key1，按 4 MiB 真实掩码（`electron/vendor/kgm-mask.bin`，SHA256 `BAB00C80…8FC1`）与预定义表生成掩码流解密；掩码覆盖约 67.1 MiB 音频，超出部分沿用上游越界取 0 语义。
+  - `electron/kwm.js` —— **酷我 KWM**：`yeelion-kuwo-tme` 头、u64LE 密钥转 32 字节 mask、音频偏移 `0x400` 逐字节异或解密（不含 raw AAC 兼容分支）。
+  - `electron/xm.js` —— **虾米 XM**：`ifmt` 头、`FileTypeMap`（WAV/FLAC/MP3/A4M）、`dataOffset` 与逐字节 `(b - key) ^ 0xff` 解密。
+  - `electron/tm.js` —— **QQ TM**（`.tm0/.tm2/.tm3/.tm6`）：校验长度并替换前 8 字节为 `ftyp` 头得到 M4A。
+  - `electron/decoders.js` —— 统一解码器注册表：`decoderKindForPath / isEncryptedPath / readDecryptHeader / decryptChunk / createDecryptStream / readDecryptedRange / kindLabel / mimeForFormat`，把 NCM / QMC / KGM / KWM / XM / TM 收敛为同一套接口（统一 header `{ kind, format, audioOffset, audioSize }`，流式 `Transform` 支持任意 Range 起点）。
+  - **内嵌元数据与封面解析**：新增 `electron/audio-tags.js`，对解密后的真实容器嗅探格式并解析 —— MP3（ID3v2 标题/歌手/专辑/年份/APIC 封面 + ID3v1 兜底）、FLAC（VORBIS_COMMENT / PICTURE / STREAMINFO 时长）、OGG Vorbis/Opus（注释头与 `METADATA_BLOCK_PICTURE` 封面）、M4A/MP4（`moov/udta/meta/ilst`，含 `covr` 封面）、WAV（`LIST INFO` 与时长）；`local-library.extractDecryptedTags` 在扫描时解密文件头区间读取这些信息并缓存封面到 `local-covers/`，损坏或缺少内嵌密钥的文件退回文件名、不阻塞扫描。
+  - **扫描 · 播放 · 界面**：`local-library` 音频扩展名纳入全部加密后缀；`main.js` 把 NCM 专用播放路径升级为通用 `serveEncryptedTrack`（按 Range 200 / 206 / 416 流式返回，`Content-Type` 按真实格式，`Content-Length` / `Content-Range` 正确，header 按 `path + mtime + size + kind` 缓存最多 24 条）；`ipc.js` 的 `player:url` 对任意加密曲目先校验文件头并输出「QMC 解码 · FLAC」等音质文案，失败时给出具体原因；`store.js` 白名单保留 `encrypted: ncm/qmc/kgm/kwm/xm/tm`；本地曲库列表标签显示 `MFLAC→FLAC`、`KWM→FLAC`、`TM2→M4A` 等，悬停说明「平台加密文件，播放时由内置解码器实时解密」。
+  - **测试**：新增 `tests/qmc.test.js`（8 项：整段往返、任意偏移分块、流式 Range、RC4 跨段、QTag/songId、非法文件报错等）、`tests/other-decoders.test.js`（6 项：KGM/KGMA/VPR、KWM、XM、TM 往返与分块一致、格式嗅探）、`tests/decoders.test.js`（8 项：扩展名注册表、OGG/M4A/WAV/FLAC 标签解析、QMC MP3 / KWM FLAC / TM M4A 扫描解密提取标题/歌手/专辑/封面/时长入库、损坏文件兜底）；`npm test` 现共 83 项全部通过。隐藏窗口冒烟验证：KWM 加密的真实 WAV 经 `studio-local://` `<audio>` 流式播放时长 0.6s 正确，曲库标签与「QMC 解码 · MP3」等文案正确，渲染层 0 报错。
+
+### 变更
+
+- 应用与本地核心版本号升级到 2.0.1（按用户要求以此版本号发布），打包产物为 `NeteasePlaylistStudio-Setup-2.0.1.exe` 与 `NeteasePlaylistStudio-2.0.1-win-x64.zip`。
+- 说明：各解码器的算法与酷狗掩码参考开源项目 unlock-music（MIT），真实版权音乐样本未做端到端验证，功能由自造加密夹具测试覆盖。
+
 ## [2.1.0] - 2027-01-01
 
 ### 新增

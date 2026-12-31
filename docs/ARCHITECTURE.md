@@ -32,7 +32,7 @@
 | 接口工具 | `api:status` / `api:search` / `api:songDetail` / `api:artistTop` / `api:charts` / `api:chartTracks` | 全部经本地 NeteaseCloudMusicApi，渲染层不直连网络 |
 | 应用内自动更新 | `update:state` / `update:check` / `update:download` / `update:install` | `electron/updater.js`（electron-updater，更新源为 GitHub Releases 的 `latest.yml`）；事件 `update:status` 推送状态与下载进度 |
 | 平台与外观 | `platforms:list` / `platform:setActive` / `theme:get` / `theme:set` | `electron/platforms.js`（平台注册表、主题规范化）+ `Store.platforms / theme`；`html[data-platform]` 驱动整套 CSS 变量 |
-| 音乐库 · 本地与在线 | `local:pickFolders` / `local:addFolder` / `local:removeFolder` / `local:scan` / `local:library` / `local:showFile` / `player:qualities` / `player:url` / `player:lyric` | `electron/local-library.js` + `electron/lyrics.js` + `electron/netease.js`（`songUrl(id, cookie, quality)`、`lyric`）；`studio-local://` 协议托管本地音频与封面；事件 `local:progress` |
+| 音乐库 · 本地与在线 | `local:pickFolders` / `local:addFolder` / `local:removeFolder` / `local:scan` / `local:library` / `local:showFile` / `player:qualities` / `player:url` / `player:lyric` | `electron/local-library.js` + `electron/audio-tags.js` + `electron/decoders.js` + 各平台解码器（`ncm.js` / `qmc.js` / `kgm.js` / `kwm.js` / `xm.js` / `tm.js`）+ `electron/lyrics.js` + `electron/netease.js`（`songUrl(id, cookie, quality)`、`lyric`）；`studio-local://` 协议托管本地音频与封面（加密曲目按 Range 流式解密）；事件 `local:progress` |
 | 账号与同步（预留） | `account:status` / `account:register` / `account:login` | `electron/account.js` 返回预留接口描述；注册 / 登录当前返回 501 |
 
 ## 关键设计决策
@@ -104,7 +104,17 @@
 
    - 文件结构：魔数 `CTENFDAM` + 2 字节 → 4 字节 LE 主密钥长度 + 密钥块（逐字节异或 `0x64` → AES-128-ECB / `hzHRAmso5kInbaxW` 解密、去 PKCS7 填充 → 去掉 `neteasecloudmusic` 17 字节前缀）→ 4 字节 LE 元数据长度 + 元数据块（异或 `0x63` → 去掉 `163 key(Don't modify):` 22 字节 → Base64 → AES-128-ECB / `#14ljk_!\]&0U<'(` 解密 → 去掉 `music:` 6 字节 → JSON）→ CRC32(4) + 保留(5) → 4 字节 LE 封面长度 + 封面 → 音频数据。
    - 音频解密：用主密钥走 RC4 变体 KSA 生成 256 字节 `keyBox`；第 i 个音频字节异或 `keyBox[(keyBox[j] + keyBox[(keyBox[j] + j) & 0xff]) & 0xff]`（`j = (i + 1) & 0xff`，加解密同一运算，密钥流只依赖位置，所以可从任意偏移开始解密）。
-   - 扫描只调用 `readNcmHeader(filePath)`（按需读取密钥 / 元数据 / 封面，不读音频），把 `encrypted: 'ncm'`、`format`、`durationMs` 等写进曲库索引；播放由 `studio-local://track/<id>` 在 `main.js` 的协议处理器里走 `serveNcmTrack`：解析 `Range`（支持 `bytes=a-b` 与后缀范围，返回 206 + `Content-Range`，越界返回 416），用 `fs.createReadStream(path, { start: audioOffset + start, end })` 经 `createNcmAudioStream` 的 `Transform` 逐块异或解密后转成 Web Stream 返回，`Content-Type` 按 `header.format` 映射（audio/flac、audio/mpeg 等）。解密结果不落盘；NCM 文件头信息按 `path + mtime + size` 缓存在主进程内存（最多 24 条）。`.ncm` 读取失败时扫描退回文件名（`format: ''`），播放时 `player:url` 会先校验文件头并提示「NCM 文件已损坏或不是有效的网易云加密文件，无法解码」。
+   - 扫描只调用 `readNcmHeader(filePath)`（按需读取密钥 / 元数据 / 封面，不读音频），把 `encrypted: 'ncm'`、`format`、`durationMs` 等写进曲库索引；播放由 `studio-local://track/<id>` 在 `main.js` 的协议处理器里走 `serveNcmTrack`：解析 `Range`（支持 `bytes=a-b` 与后缀范围，返回 206 + `Content-Range`，越界返回 416），用 `fs.createReadStream(path, { start: audioOffset + start, end })` 经 `createNcmAudioStream` 的 `Transform` 逐块异或解密后转成 Web Stream 返回，`Content-Type` 按 `header.format` 映射（audio/flac、audio/mpeg 等）。解密结果不落盘；NCM 文件头信息按 `path + mtime + size` 缓存在主进程内存（最多 24 条）。`.ncm` 读取失败时扫描退回文件名（`format: ''`），播放时 `player:url` 会先校验文件头并提示「NCM 文件已损坏或不是有效的网易云加密文件，无法解码」（2.0.1 起统一走 `decoders.js` 的通用校验与「NCM 解码 · FLAC」文案）。
+
+4.2 **多平台加密格式解码（2.0.1）**：`electron/decoders.js` 把 NCM / QMC / KGM / KWM / XM / TM 统一为 `readDecryptHeader(filePath[, kind]) → header { kind, format, audioOffset, audioSize, ... }`、`decryptChunk(header, chunk, offset)`、`createDecryptStream(filePath, header, start, end)`（Node Transform，任意 Range 起点）、`readDecryptedRange(filePath, header, start, length)` 与 `decoderKindForPath / isEncryptedPath / kindLabel / mimeForFormat`。
+
+   - `qmc.js`：读取文件尾 key / footer 为静态、Map v2 或 RC4 密码提供逐块解密（仅单层 V1 TEA EKey；`QQMusic EncV2,Key:` 双层与需联网取密钥的 STag 尾部直接抛中文错误）。
+   - `kgm.js`：解析 KGM/VPR 头（`headerLen=u32LE@0x10`、`key1=oriData[0x1c..0x2c]`），用 `vendor/kgm-mask.bin`（4 MiB）与预定义表生成掩码流，按 VPR 额外差分与 nibble swap 解密（掩码覆盖约 67.1 MiB，超出按 0）。
+   - `kwm.js`：`yeelion-kuwo-tme` 头、u64LE 密钥转 32 字节 mask，音频偏移 `0x400` 逐字节异或。
+   - `xm.js`：`ifmt` 头、`FileTypeMap`、`dataOffset`，从 `0x10 + dataOffset` 起逐字节 `(b - key) ^ 0xff`。
+   - `tm.js`：`.tm0/.tm2/.tm3/.tm6` 校验长度并将前 8 字节替换为 `ftyp` 头得到 m4a。
+   - **元数据与封面**：`audio-tags.js` 对解密后字节嗅探真实容器并解析 —— MP3（ID3v2 / ID3v1 / APIC）、FLAC（VORBIS_COMMENT / PICTURE / STREAMINFO 时长）、OGG（Vorbis / Opus 注释与 `METADATA_BLOCK_PICTURE`）、M4A（`moov/udta/meta/ilst` + `covr`，头部未找到 moov 时扫尾部片段）、WAV（`LIST INFO` 与 fmt/data 时长）。`local-library.extractDecryptedTags` 在 `scanFolders` 中对加密文件调用，标题 / 歌手 / 专辑 / 年份 / 封面 / 时长写入曲库索引（`encrypted` 字段为 `ncm|qmc|kgm|kwm|xm|tm`，`format` 为真实编码）。
+   - **流式播放**：`main.js` 的 `serveEncryptedTrack` 对任意 `track.encrypted` 或加密后缀生效：解析 `Range`（200 / 206 / 416），`decoders.createDecryptStream` 边读边解密，`Content-Type` 由 `mimeForFormat(header.format)` 给出；header 按 `path + mtime + size + kind` 缓存最多 24 条。`ipc.js` 的 `player:url` 先用 `readDecryptHeader` 校验并返回 `{ qualityLabel: '<KIND> 解码 · <FORMAT>', decoded: true }`。渲染层本地列表格式标签对加密曲目显示 `MFLAC→FLAC` 等（悬停提示由内置解码器实时解密）。
 5. **本地媒体协议**（`electron/main.js`）：`protocol.registerSchemesAsPrivileged([{ scheme: 'studio-local', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }])`，在 `app.whenReady` 后 `protocol.handle('studio-local')`：`track/<id>` 与 `cover/<id>` 仅从 `store.local.tracks` 里按 id 查表得到文件路径，再用 `net.fetch(pathToFileURL(file))` 返回，不接受的 id 或不存在的文件返回 404，无法用来读取任意本地路径。
 6. **统一播放与音质**：`player:qualities` 返回网易云四档音质（`standard 128k / higher 192k / exhigh 320k / lossless 999k`）与本地「源文件」；`player:url` 对 `netease` 调用 `netease.songUrl(id, cookie, quality)`（`/song/url` 按档位 `br`，降级 `/song/url/v1` 按 `level`，返回 `quality / levelLabel / br / trial`），对 `local` 返回 `studio-local://track/<id>`。渲染层切换音质时重新取链接并保留当前播放进度与状态。`player:lyric` 对 `local` 读取同名 `.lrc`，对 `netease` 调用 `/lyric`（原文 + 翻译），统一经 `electron/lyrics.js` 的 `parseLrc` / `buildLyricBundle` 解析为 `{ time, text }` 升序数组；渲染层按 `timeupdate` 高亮当前行、自动滚动并支持点击跳转与翻译对照。
 7. **预留账号体系**（`electron/account.js`）：`accountState()` 返回 `supported: false, reason: 'reserved'`，声明预留通道（`account:status / register / login / logout / sync`）与计划同步字段（`platforms.sessions / theme / daily / recommend / distill / local.folders`）；`account:register / account:login` 当前抛出 501，渲染层在「平台与外观」页禁用对应按钮并展示说明。开放注册时只需在 `ipc.js` 实现这些通道并替换 `account.js` 的实现。
@@ -136,6 +146,9 @@
 - `tests/updater.test.js`：更新说明清洗与长度限制、中文错误映射、进度数值清理、开发 / 冒烟 / 自定义更新源的支持判定、检查 → 下载 → 安装完整状态流、并发检查去重、失败重试与模拟更新模式。
 - `tests/platforms.test.js`：平台元数据与预留状态、主题规范化 / 解析、LRC 时间轴与翻译合并、ID3v2 / ID3v1 / FLAC 标签与封面解析、本地扫描与同名 `.lrc` 识别、Store 旧配置迁移 / 多平台会话隔离 / 主题与本地曲库持久化、音质档位、预留账号接口描述。
 - `tests/ncm.test.js`：构造加密 NCM 夹具验证主密钥 / 元数据 / 封面 / 音频解密、`readNcmHeader` 与 `createNcmAudioStream` 整段 / 分段 Range 解密一致、`scanFolders` 对 `.ncm` 的元数据与封面入库及 Store 字段保留、损坏 `.ncm` 兜底。
+- `tests/qmc.test.js`：QMC 静态 / Map v2 / RC4 三种密码的整段往返、任意偏移分块与流式 Range 解密一致、入参不被修改、非法文件中文报错、QTag/songId。
+- `tests/other-decoders.test.js`：KGM / KGMA / VPR、KWM、XM、TM 的整段往返、任意偏移分块与流式 Range 一致、格式嗅探、非法文件报错。
+- `tests/decoders.test.js`：扩展名注册表、`audio-tags` 的 OGG / M4A / WAV / FLAC 标签与封面解析、QMC MP3 / KWM FLAC / TM M4A 加密文件经 `scanFolders` 解密提取标题 / 歌手 / 专辑 / 封面 / 时长并缓存封面、损坏加密文件退回文件名。
 - `tests/test_python_core.py`：`studio-core` 的 `version` 与 `style-report` 端到端测试。
 - `tests/test_sequence.py`：衔接排序的 8 种模式、距离计算、建议文案与输出文件。
 - 冒烟测试：设置 `STUDIO_SMOKE=1` 启动应用（窗口隐藏、不抢占前台焦点），主进程在窗口加载完成后写入 `smoke-result.json` 并退出；可选 `STUDIO_SMOKE_EVAL` 在渲染层执行一段 JS 做端到端验证，`STUDIO_SCREENSHOT` 保存截图，`STUDIO_USER_DATA` 可指定隔离的用户数据目录（避免触碰真实登录配置），`STUDIO_UPDATE_MOCK` / `STUDIO_UPDATE_URL` 用于验证应用内自动更新界面与流程。

@@ -12,7 +12,7 @@ const { registerUpdaterIpc } = require('./updater');
 const platformsMeta = require('./platforms');
 const lyrics = require('./lyrics');
 const localLibrary = require('./local-library');
-const ncm = require('./ncm');
+const decoders = require('./decoders');
 const account = require('./account');
 
 const REFACTOR_MODES = new Set(['lang-era', 'lang', 'era', 'dedupe', 'none']);
@@ -180,20 +180,21 @@ function registerIpc({ store, getApiPort, getWindow, updater }) {
       const t = findLocalTrack(trackId);
       if (!t) throw new Error('本地曲目不存在，请重新扫描曲库');
       if (!fs.existsSync(t.path)) throw new Error('本地文件已不存在：' + t.path);
-      if (t.encrypted === 'ncm') {
+      if (t.encrypted) {
+        const label = decoders.kindLabel(t.encrypted);
         try {
-          ncm.readNcmHeader(t.path);
-        } catch {
-          throw new Error('NCM 文件已损坏或不是有效的网易云加密文件，无法解码：' + (t.title || t.path));
+          decoders.readDecryptHeader(t.path, t.encrypted);
+        } catch (e) {
+          throw new Error(`${label} 文件已损坏或无法解码：${(e && e.message) || '未知错误'}（${t.title || t.path}）`);
         }
       }
       return {
         url: 'studio-local://track/' + t.id,
         platform: 'local',
         quality: 'source',
-        qualityLabel: t.encrypted === 'ncm' ? `NCM 解码 · ${(t.format || '音频').toUpperCase()}` : '本地源文件',
+        qualityLabel: t.encrypted ? `${decoders.kindLabel(t.encrypted)} 解码 · ${(t.format || '音频').toUpperCase()}` : '本地源文件',
         br: 0,
-        decoded: t.encrypted === 'ncm',
+        decoded: Boolean(t.encrypted),
       };
     }
     if (platform === 'netease') {

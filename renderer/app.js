@@ -2813,7 +2813,7 @@ function renderLocalLibrary() {
       <div class="lr-main" data-local-play="${esc(t.id)}" title="点击播放"><div class="lr-title">${esc(t.title || '未知歌曲')}</div><div class="lr-sub">${esc(t.artist || '未知歌手')}${t.hasLyrics ? ' · 有歌词' : ''}</div></div>
       <span class="lr-album" title="${esc(t.album || '')}">${esc(t.album || '—')}</span>
       <span class="lr-dur">${t.durationMs ? fmtDur(t.durationMs) : '--:--'}</span>
-      <span class="lr-ext" title="${t.encrypted === 'ncm' ? '网易云加密文件，播放时由内置解码器实时解密' : ''}">${esc(t.encrypted === 'ncm' ? 'NCM·' + String(t.format || '音频').toUpperCase() : (t.ext || ''))}</span>
+      <span class="lr-ext" title="${t.encrypted ? '平台加密文件，播放时由内置解码器实时解密' : ''}">${esc(t.encrypted ? `${String(t.ext || t.encrypted).toUpperCase()}→${String(t.format || '音频').toUpperCase()}` : (t.ext || ''))}</span>
       <span class="lr-actions"><button class="btn btn-sm" data-local-play="${esc(t.id)}" type="button">播放</button><button class="btn btn-sm" data-local-show="${esc(t.id)}" type="button" title="在资源管理器中显示">定位</button></span>
     </div>`;
   }).join('') + (list.length > 400 ? '<p class="muted small" style="padding:8px 10px">仅显示前 400 首，可用搜索缩小范围。</p>' : '');
@@ -2935,7 +2935,7 @@ function updateQualityOptions() {
   const cur = state.player.current;
   const all = state.player.qualities || { netease: [{ id: 'standard', label: '标准音质' }], local: [{ id: 'source', label: '本地源文件' }] };
   if (cur && cur.platform === 'local') {
-    const label = cur.encrypted === 'ncm' ? `NCM 解码 · ${(cur.format || '音频').toUpperCase()}` : '本地源文件';
+    const label = cur.encrypted ? `${String(cur.encrypted).toUpperCase()} 解码 · ${String(cur.format || '音频').toUpperCase()}` : '本地源文件';
     sel.innerHTML = `<option value="source">${esc(label)}</option>`;
     sel.value = 'source';
     sel.disabled = true;

@@ -9,9 +9,17 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const ncm = require('./ncm');
+const decoders = require('./decoders');
+const audioTags = require('./audio-tags');
 
-// .ncm 为网易云音乐加密下载格式，由 electron/ncm.js 内置解码
-const AUDIO_EXTS = new Set(['.mp3', '.flac', '.wav', '.m4a', '.aac', '.ogg', '.opus', '.wma', '.ape', '.aiff', '.aif', '.ncm']);
+// 通用音频 + 各平台加密下载格式（由内置解码器扫描、解析标签并实时解密播放）
+const AUDIO_EXTS = new Set([
+  '.mp3', '.flac', '.wav', '.m4a', '.aac', '.ogg', '.opus', '.wma', '.ape', '.aiff', '.aif',
+  '.ncm',
+  '.qmc0', '.qmc2', '.qmc3', '.qmcflac', '.qmcogg', '.qmcra', '.qmca', '.bkcmp3', '.bkcflac', '.tkm',
+  '.mflac', '.mflac0', '.mflac1', '.mgg', '.mgg0', '.mgg1', '.mggl',
+  '.kgm', '.kgma', '.vpr', '.kwm', '.xm', '.tm0', '.tm2', '.tm3', '.tm6',
+]);
 const MAX_COVER_BYTES = 8 * 1024 * 1024;
 const MAX_HEAD_BYTES = 12 * 1024 * 1024;
 
@@ -269,6 +277,96 @@ function extractTags(filePath) {
   }
 }
 
+/**
+ * 从加密音频解密后的内容中解析内嵌元数据与封面（QQ 音乐 / 酷狗 / 酷我 / 虾米 / TM）。
+ * 按解密后的文件头判断真实格式，再从对应容器读取标签：
+ * MP3 → ID3v2 / ID3v1；FLAC → VORBIS_COMMENT / PICTURE；OGG → Vorbis / Opus 注释；
+ * M4A → moov/udta/meta/ilst（含 covr 封面）；WAV → LIST INFO。
+ * @returns {{title:string,artist:string,album:string,year:string,cover:object|null,durationMs:number}}
+ */
+function extractDecryptedTags(filePath, header) {
+  const out = { title: '', artist: '', album: '', year: '', cover: null, durationMs: 0 };
+  const total = Math.max(0, Number(header.audioSize) || 0);
+  if (!(total > 0) || !decoders.isEncryptedKind(header.kind) || header.kind === 'ncm') return out;
+  const read = (start, len) => decoders.readDecryptedRange(filePath, header, start, len);
+  const headLen = Math.min(total, 512 * 1024);
+  let head = read(0, headLen);
+  if (!head.length) return out;
+  const format = header.format || audioTags.sniffFormat(head);
+  try {
+    // MP3：ID3v2（必要时按标签长度多读一些）+ 末尾 ID3v1 兜底
+    if (head.length >= 10 && head.subarray(0, 3).toString('latin1') === 'ID3') {
+      const tagSize = syncsafe(head, 6);
+      const need = Math.min(total, Math.min(MAX_HEAD_BYTES, 10 + tagSize + 16));
+      if (need > head.length) head = read(0, need);
+      const id3 = parseId3v2(head);
+      out.title = id3.title;
+      out.artist = id3.artist;
+      out.album = id3.album;
+      out.year = id3.year;
+      out.cover = id3.cover;
+      if ((!out.title || !out.artist) && total >= 128) {
+        const v1 = parseId3v1(read(total - 128, 128));
+        if (!out.title) out.title = v1.title;
+        if (!out.artist) out.artist = v1.artist;
+        if (!out.album) out.album = v1.album;
+        if (!out.year) out.year = v1.year;
+      }
+      return out;
+    }
+    // FLAC：VORBIS_COMMENT + PICTURE + STREAMINFO 时长
+    if (head.subarray(0, 4).toString('latin1') === 'fLaC') {
+      const flacBuf = read(0, Math.min(total, 4 * 1024 * 1024));
+      const fl = parseFlac(flacBuf);
+      out.title = fl.title;
+      out.artist = fl.artist;
+      out.album = fl.album;
+      out.year = fl.year;
+      out.cover = fl.cover;
+      out.durationMs = audioTags.flacDurationMs(flacBuf);
+      return out;
+    }
+    // OGG（Vorbis / Opus）
+    if (head.subarray(0, 4).toString('latin1') === 'OggS') {
+      const og = audioTags.parseOggTags(read(0, Math.min(total, 1024 * 1024)));
+      out.title = og.title;
+      out.artist = og.artist;
+      out.album = og.album;
+      out.year = og.year;
+      out.cover = og.cover;
+      return out;
+    }
+    // M4A / MP4（moov 通常在文件头，少数在文件尾，头部找不到时再读尾部片段）
+    if (head.length >= 8 && (format === 'm4a' || head.subarray(4, 8).toString('latin1') === 'ftyp')) {
+      let mp = audioTags.parseMp4Tags(read(0, Math.min(total, 4 * 1024 * 1024)));
+      if (!mp.title && !mp.cover && total > 4 * 1024 * 1024) {
+        const tailLen = Math.min(total, 4 * 1024 * 1024);
+        const tail = audioTags.parseMp4Tags(read(total - tailLen, tailLen));
+        mp = { ...tail, ...Object.fromEntries(Object.entries(mp).filter(([, v]) => v)) };
+      }
+      out.title = mp.title;
+      out.artist = mp.artist;
+      out.album = mp.album;
+      out.year = mp.year;
+      out.cover = mp.cover;
+      return out;
+    }
+    // WAV：RIFF LIST INFO
+    if (head.subarray(0, 4).toString('latin1') === 'RIFF') {
+      const w = audioTags.parseWavInfo(head);
+      out.title = w.title;
+      out.artist = w.artist;
+      out.album = w.album;
+      out.year = w.year;
+      out.durationMs = audioTags.wavDurationMs(head);
+      return out;
+    }
+  } catch {
+    /* 标签损坏时保留已解析到的字段 */
+  }
+  return out;
+}
+
 /** 递归列出文件夹内的音频文件 */
 function listAudioFiles(folder, { maxDepth = 10 } = {}) {
   const out = [];
@@ -364,7 +462,8 @@ function scanFolders(folders, opts = {}) {
     let encrypted = '';
     let format = ext === 'ncm' ? '' : ext;
     let durationMs = 0;
-    if (ext === 'ncm') {
+    const encKind = decoders.decoderKindForPath(file);
+    if (encKind === 'ncm') {
       encrypted = 'ncm';
       try {
         const header = ncm.readNcmHeader(file);
@@ -380,6 +479,17 @@ function scanFolders(folders, opts = {}) {
         durationMs = m.durationMs || 0;
       } catch {
         /* 损坏的 NCM 退回文件名，播放时再提示解码失败 */
+      }
+    } else if (encKind) {
+      encrypted = encKind;
+      try {
+        const header = decoders.readDecryptHeader(file, encKind);
+        const t = extractDecryptedTags(file, header);
+        tags = { title: t.title, artist: t.artist, album: t.album, year: t.year, cover: t.cover };
+        format = header.format || '';
+        durationMs = t.durationMs || 0;
+      } catch {
+        /* 损坏或缺少内嵌密钥（如 STag）的加密文件退回文件名，播放时再提示 */
       }
     } else {
       try { tags = extractTags(file); } catch { /* 标签读取失败时退回文件名 */ }
@@ -423,6 +533,7 @@ module.exports = {
   parseId3v1,
   parseFlac,
   extractTags,
+  extractDecryptedTags,
   listAudioFiles,
   lyricsPathFor,
   readLyrics,

@@ -4,7 +4,7 @@
 
 | 版本 | 是否接收安全修复 |
 |---|---|
-| 2.1.x | ✅ |
+| 2.0.x | ✅ |
 
 ## 报告漏洞
 
@@ -22,7 +22,7 @@
 
 - `renderer/` 设置了严格 CSP，禁止外部脚本与网络直连（`connect-src 'none'`）；`media-src` 仅放行 `https: http: blob: studio-local:`，`img-src` 放行 `'self' data: https: studio-local:`，用于内置播放器加载网易云音频流、本地歌曲与缓存封面，不开放脚本或数据接口。
 - 本地媒体协议 `studio-local://` 只接受曲库索引里的曲目 id（`track/<id>` 播放、`cover/<id>` 封面），按 id 查表后返回对应文件，无法用它读取任意本地路径。
-- `.ncm` 网易云加密文件由内置解码器在内存流中边读边解密（`Range` 请求只解密对应区段），不会生成解密后的副本；解码器不执行文件内容、不联网，仅按格式解析固定字段并做 AES / 异或运算。
+- 加密音乐文件（网易云 `.ncm`、QQ 音乐 QMC、酷狗 KGM/KGMA/VPR、酷我 KWM、虾米 XM、QQ TM）由内置解码器在内存流中边读边解密（`Range` 请求只解密对应区段），不会生成解密后的副本；解码器均为纯 Node 实现、不执行文件内容、不联网，仅按格式解析固定字段并做 AES / TEA / 异或等运算。酷狗解码依赖随应用分发的静态掩码文件 `electron/vendor/kgm-mask.bin`（4 MiB 二进制数据，启动时不下载任何外部数据）；QMC 需联网取密钥的 STag 尾部与双层加密 EKey 不尝试联网解析，直接返回中文错误。
 - 多平台会话相互隔离：`studio-config.json` 的 `platforms.sessions` 按平台分别保存登录凭证；目前只有网易云音乐（扫码登录）与本地音乐（免登录）具备真实会话，QQ 音乐 / 酷狗 / 酷我 / 汽水为预留接口，不发起任何第三方登录或数据请求；自有账号体系（`account:*`）为预留通道，当前不联网。
 - 每日推荐的听歌记录、跳过原因，以及风格蒸馏设置与生成的长歌单只写入本机 `studio-config.json`（`daily`、`recommend`、`distill` 字段），不会上传；「退出登录」只清除 Cookie 与账号资料，如需清除听歌学习数据可删除该文件。
 - `contextIsolation: true`、`nodeIntegration: false`，仅通过 `preload.js` 暴露白名单 IPC 通道。
