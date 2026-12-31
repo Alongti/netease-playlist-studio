@@ -1,7 +1,7 @@
 {
   "name": "netease-playlist-studio",
-  "version": "1.4.0",
-  "description": "网易云歌单工作台：风格蒸馏（每日推荐累计听歌蒸馏达设定次数后，自动生成 30/50/80 首长歌单；内置播放器计时 + 跳过原因确认），解析歌单并按语种/年代/曲风重构，按曲风、标签、语种、BPM、年份与氛围筛选排序，智能衔接排序，内置接口工具箱，新建歌单。",
+  "version": "1.5.0",
+  "description": "网易云歌单工作台：风格蒸馏（每日推荐累计听歌蒸馏达设定次数后，自动生成 30/50/80 首长歌单；内置播放器计时 + 跳过原因确认），支持应用内检查、下载并重启安装新版本；解析歌单并按语种/年代/曲风重构，按曲风、标签、语种、BPM、年份与氛围筛选排序，智能衔接排序，内置接口工具箱，新建歌单。",
   "main": "electron/main.js",
   "author": {
     "name": "NeteasePlaylistStudio contributors"
@@ -19,7 +19,7 @@
   "scripts": {
     "start": "electron .",
     "dev": "electron . --dev",
-    "test": "node --test tests/util.test.js tests/sequence.test.js tests/recommend.test.js",
+    "test": "node --test tests/util.test.js tests/sequence.test.js tests/recommend.test.js tests/updater.test.js",
     "test:python": "python -m unittest discover -s tests -p \"test_*.py\"",
     "icon": "python scripts/make-icon.py",
     "build:core": "node scripts/build-core.mjs",
@@ -27,6 +27,7 @@
     "dist": "python scripts/make-icon.py && node scripts/build-core.mjs && electron-builder --win nsis zip"
   },
   "dependencies": {
+    "electron-updater": "^6.8.11",
     "NeteaseCloudMusicApi": "4.34.1"
   },
   "devDependencies": {

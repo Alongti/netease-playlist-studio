@@ -8,6 +8,7 @@ const netease = require('./netease');
 const { runCore } = require('./python');
 const { estimateFeatures, yearFromPublishTime, buildSequenceTrack, round2 } = require('./sequence');
 const recommend = require('./recommend');
+const { registerUpdaterIpc } = require('./updater');
 
 const REFACTOR_MODES = new Set(['lang-era', 'lang', 'era', 'dedupe', 'none']);
 const REFACTOR_SORTS = new Set(['original', 'pop', 'year', 'duration']);
@@ -34,7 +35,7 @@ async function runPool(items, limit, worker) {
   return results;
 }
 
-function registerIpc({ store, getApiPort, getWindow }) {
+function registerIpc({ store, getApiPort, getWindow, updater }) {
   const wikiCache = new Map();
   const outputsRoot = () => path.join(app.getPath('documents'), 'NeteasePlaylistStudio');
   const coreOpts = () => ({
@@ -78,6 +79,9 @@ function registerIpc({ store, getApiPort, getWindow }) {
     apiPort: getApiPort(),
     outputsRoot: outputsRoot(),
   }));
+
+  // ---------------- 应用内自动更新 ----------------
+  if (updater) registerUpdaterIpc(handle, updater);
 
   // ---------------- 登录 ----------------
   handle('auth:status', async () => {

@@ -27,6 +27,7 @@
 - `https://music.163.com`（读取歌单、歌曲百科、最近播放、相似歌曲、每日推荐、私人 FM、歌手热门；weapi 写入）
 - `http://127.0.0.1:<动态端口>`（应用自己启动的本地接口服务）
 - 网易云音频 CDN（`*.music.126.net`，如 `m701.music.126.net`）：仅在「每日推荐」页使用内置播放器试听时，由页面内的 `<audio>` 直接加载歌曲音频流；不附带 Cookie，也不用于接口调用。「风格蒸馏」长歌单只展示歌曲信息，不加载音频。
+- `https://github.com/Alongti/netease-playlist-studio/releases/latest/download/`（GitHub Releases）：仅安装版检查、下载应用更新时访问，读取 `latest.yml` 更新清单与新版本安装包；请求由 electron-updater 发出，不附带网易云 Cookie、登录信息或本机听歌数据。开发模式、打包冒烟模式与未点击检查时不会发起。
 
 ## 如何清除数据
 

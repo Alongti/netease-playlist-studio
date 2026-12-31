@@ -30,6 +30,7 @@
 | 智能衔接 | `sequence:run` | `netease.wikiSummary` + `electron/sequence.js` 特征整理 → `studio-core sequence`（`python/sequence.py`） |
 | 风格分组报告 | `style:run` | `studio-core style-report`（`references/classify.py`、`generate_report.py`） |
 | 接口工具 | `api:status` / `api:search` / `api:songDetail` / `api:artistTop` / `api:charts` / `api:chartTracks` | 全部经本地 NeteaseCloudMusicApi，渲染层不直连网络 |
+| 应用内自动更新 | `update:state` / `update:check` / `update:download` / `update:install` | `electron/updater.js`（electron-updater，更新源为 GitHub Releases 的 `latest.yml`）；事件 `update:status` 推送状态与下载进度 |
 
 ## 关键设计决策
 
@@ -80,6 +81,16 @@
 6. **保存与展示**：长歌单记录（标题由 `buildDistillTitle` 生成，含画像快照、目标长度、实际曲目、推荐理由与匹配度）存到 `distill.playlists`，只保留最近 5 份；渲染层支持历史切换、「重新蒸馏」与「存为网易云歌单」（复用新建歌单流程）。渲染层不加载长歌单音频，仅每日推荐页的 `<audio>` 播放试听。
 7. **存储兼容**：`Store` 在旧配置（没有 `distill` 字段）上回退为默认 `{ threshold: 7, length: 50, lastMilestone: 0, playlists: [] }`；`clearSession()` 仍只清除 Cookie / 账号资料，不清除 `daily / recommend / distill`。
 
+### 4.4 应用内自动更新
+
+`electron/updater.js` 的 `createUpdater({ app, send, env, autoUpdater })` 封装 electron-updater，不直接依赖 Electron（测试可注入假的 `autoUpdater` 与 `env`）：
+
+1. **启用条件**：仅 `app.isPackaged` 且非冒烟模式时启用；开发模式 `reason = 'dev'`、冒烟模式 `reason = 'smoke'`、缺少 electron-updater 时 `reason = 'missing'`，此时所有更新接口只返回 `supported: false` 的状态快照。本地测试可用 `STUDIO_UPDATE_URL` 在冒烟模式下临时覆盖更新源，或直接用 `STUDIO_UPDATE_MOCK=available|downloading|downloaded|not-available|error` 模拟状态流（无需真实安装包）。
+2. **状态机**：`idle → checking → available → downloading → downloaded → installing`，旁路 `not-available / error`。每次变更通过 `send('update:status', snapshot)` 推送给渲染层；快照附带 `canCheck / canDownload / canInstall`，渲染层据此决定胶囊与弹窗按钮。`check()` 去重并发；`download()` 仅在 `available` 或「下载失败但仍有 `availableVersion`」时可触发，重复调用不会重复下载。
+3. **静默检查**：主窗口创建后 `updater.start({ delayMs: 4000 })`，4 秒后检查一次，之后每 6 小时检查一次；仅手动检查失败或发现新版本时才弹提示，自动检查失败保持静默。
+4. **手动流程**：`autoDownload = false`、`autoInstallOnAppQuit = true`、`allowPrerelease = false`；发现新版本只弹出更新说明（`normalizeReleaseNotes` 清洗 HTML、截断到 1200 字），用户点「下载更新」后才调用 `downloadUpdate()`；下载进度经 `sanitizeProgress` 清理后推送；下载完成后由用户点「立即重启并安装」调用 `quitAndInstall(true, true)`，否则下次退出应用时自动安装。底层错误经 `friendlyUpdateError` 转为中文提示（404 未发布 / 网络 / 校验失败等）。
+5. **更新源与产物**：`electron-builder.yml` 配置 `publish: { provider: generic, url: https://github.com/Alongti/netease-playlist-studio/releases/latest/download }`，打包时生成 `latest.yml` 与安装包 `.blockmap`，发布工作流把 `dist/latest.yml`、`dist/*.blockmap` 一并上传到 GitHub Release；应用读取 `latest.yml` 校验 sha512 后下载安装包。
+
 ### 5. 端口与单实例
 - 应用使用 `app.requestSingleInstanceLock()` 保证只运行一个实例。
 - 本地 API 在 3000、3011–3016、3018–3020 中挑选第一个可用端口，只在 `127.0.0.1` 监听。
@@ -103,6 +114,7 @@
 - `tests/util.test.js`：Cookie 规范化、歌单输入解析、歌曲百科解析、weapi 输出格式。
 - `tests/sequence.test.js`：能量 / 情绪 / 氛围估算、年份换算、衔接特征记录整理。
 - `tests/recommend.test.js`：播放行为分类、画像蒸馏、正负反馈降权、候选打分、多样性挑选、跳过原因归纳、听歌总结、有效会话统计、蒸馏里程碑与自动触发状态、配置校验、Store 持久化（`daily / recommend / distill`）与旧配置兼容。
+- `tests/updater.test.js`：更新说明清洗与长度限制、中文错误映射、进度数值清理、开发 / 冒烟 / 自定义更新源的支持判定、检查 → 下载 → 安装完整状态流、并发检查去重、失败重试与模拟更新模式。
 - `tests/test_python_core.py`：`studio-core` 的 `version` 与 `style-report` 端到端测试。
 - `tests/test_sequence.py`：衔接排序的 8 种模式、距离计算、建议文案与输出文件。
-- 冒烟测试：设置 `STUDIO_SMOKE=1` 启动应用（窗口隐藏、不抢占前台焦点），主进程在窗口加载完成后写入 `smoke-result.json` 并退出；可选 `STUDIO_SMOKE_EVAL` 在渲染层执行一段 JS 做端到端验证，`STUDIO_SCREENSHOT` 保存截图，`STUDIO_USER_DATA` 可指定隔离的用户数据目录（避免触碰真实登录配置）。
+- 冒烟测试：设置 `STUDIO_SMOKE=1` 启动应用（窗口隐藏、不抢占前台焦点），主进程在窗口加载完成后写入 `smoke-result.json` 并退出；可选 `STUDIO_SMOKE_EVAL` 在渲染层执行一段 JS 做端到端验证，`STUDIO_SCREENSHOT` 保存截图，`STUDIO_USER_DATA` 可指定隔离的用户数据目录（避免触碰真实登录配置），`STUDIO_UPDATE_MOCK` / `STUDIO_UPDATE_URL` 用于验证应用内自动更新界面与流程。

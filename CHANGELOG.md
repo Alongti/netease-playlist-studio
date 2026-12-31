@@ -2,6 +2,26 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [1.5.0] - 2026-12-31
+
+### 新增
+
+- **应用内自动更新**：安装版接入 `electron-updater`，更新源为 GitHub Releases 最新发布（generic 源，读取 `releases/latest/download/latest.yml`）。
+  - **检查**：应用启动约 4 秒后自动静默检查一次，之后每 6 小时检查一次；点击侧栏底部的版本号（v1.5.0）可随时手动检查，已是最新版本时会提示当前版本号。
+  - **提示与下载**：发现新版本时顶栏右上角出现「发现新版本 vX · 立即更新」胶囊，并弹出更新说明（当前版本 → 新版本、Release Notes）；由用户点击「下载更新」后才开始下载，不静默下载、不强制重启。下载期间胶囊与弹窗实时显示百分比、已下载 / 总大小与下载速度，可关闭弹窗继续使用其他功能。
+  - **安装**：下载完成后提示「立即重启并安装」，点击后应用退出、安装更新并自动重新打开；若暂不重启，下次退出应用时也会自动完成安装（`autoInstallOnAppQuit`）。本机登录状态、每日推荐与风格蒸馏数据都会保留。
+  - **错误与重试**：网络不可用 / 超时、暂无发布清单（404）、安装包校验失败等底层错误转为中文提示；下载失败时保留新版本信息，可一键重试下载；下载中重复点击不会重复触发下载。
+  - **适用范围**：仅安装版启用；开发模式（未打包）与冒烟测试模式不检查更新，点击版本号会提示原因。
+- `electron/updater.js`：不直接依赖 Electron 的更新控制器 `createUpdater`（状态机 `idle → checking → available → downloading → downloaded → installing`，以及 `not-available / error`），附带 `normalizeReleaseNotes`（清洗 HTML 更新说明并限制 1200 字）、`friendlyUpdateError`、`sanitizeProgress`、`createBaseState`。新增 IPC 通道 `update:state` / `update:check` / `update:download` / `update:install` 与事件 `update:status`；支持 `STUDIO_UPDATE_MOCK` 冒烟模拟模式（`available / downloading / downloaded / not-available / error`）与 `STUDIO_UPDATE_URL` 临时覆盖更新源（仅本地测试用）。
+- 渲染层：顶栏更新胶囊 `#update-pill`，更新说明 / 下载进度 / 下载完成 / 下载失败重试弹窗，侧栏底部版本号改为可点击的「检查更新」按钮（有新版本时高亮）。
+- 新增 `tests/updater.test.js`（9 项）：更新说明清洗与长度限制、中文错误映射、进度数值清理、开发 / 冒烟 / 自定义更新源的支持判定、检查 → 下载进度 → 下载完成 → 重启安装完整状态流、无可用更新与并发检查去重、检查与下载失败及重试、模拟更新模式；`npm test` 现共 40 项 Node 测试。
+
+### 变更
+
+- 应用与本地核心版本号升级到 1.5.0，打包产物更名为 `NeteasePlaylistStudio-Setup-1.5.0.exe` 与 `NeteasePlaylistStudio-1.5.0-win-x64.zip`；新增运行时依赖 `electron-updater ^6.8.11`。
+- `electron-builder.yml` 增加 `publish: generic` 配置指向 GitHub Releases 最新发布；发布工作流同时上传 `dist/latest.yml` 与 `dist/*.blockmap`，供应用内更新校验与差分下载使用。
+- 侧栏版本号更新为 v1.5.0 并支持点击检查更新。
+
 ## [1.4.0] - 2026-12-31
 
 ### 新增

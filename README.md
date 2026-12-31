@@ -6,7 +6,7 @@
   <img alt="platform" src="https://img.shields.io/badge/platform-Windows%2010%2F11-4f6ef7" />
   <img alt="electron" src="https://img.shields.io/badge/Electron-45-2b2e3b" />
   <img alt="license" src="https://img.shields.io/badge/license-MIT-1d9d61" />
-  <img alt="version" src="https://img.shields.io/badge/version-1.4.0-e0352b" />
+  <img alt="version" src="https://img.shields.io/badge/version-1.5.0-e0352b" />
 </p>
 
 ## 功能
@@ -21,13 +21,14 @@
 | **智能衔接** | 为歌单求解「上一首自然流向下一首」的播放顺序：综合 BPM（支持半速 / 倍速对拍）、曲风、推荐标签、能量、情绪明暗、语种与年代 7 个维度计算相邻听感距离，多种衔接风格（平缓 / 渐进升温 / 逐步降温 / 波浪 / 循环 / BPM 递增递减 / 同曲风串联），逐处给出衔接度、等级与过渡建议，可导出报告或按此顺序新建歌单。 |
 | **风格分组报告** | 将全部自建歌单（含「我喜欢的音乐」）合并去重，按曲风（流行·抒情 / 流行·动感 / 摇滚 / 民谣 / R&B / 电子 / 说唱 …）生成单文件 HTML 与 Markdown 核对报告。**只读，不写入账号。** |
 | **接口工具** | 把内置接口服务做成随手可用的工具箱：搜索歌曲、查询歌曲详情 + 百科标签 + 能量氛围 + 歌词、歌手热门歌曲、排行榜浏览；结果可加入「候选篮」，再一键新建歌单或带到解析流程。 |
+| **应用内自动更新** | 安装版启动后自动检查 GitHub Releases 最新版本（也可点击侧栏底部版本号手动检查）；发现新版本时顶栏出现更新胶囊并展示更新说明，由你点击后后台下载并实时显示进度与速度，下载完成一键重启并安装，保留本机登录与听歌学习数据。开发模式与测试模式不启用。 |
 
 ## 下载与安装
 
 到 [Releases](../../releases) 下载：
 
-- `NeteasePlaylistStudio-Setup-1.4.0.exe` —— 安装版（可选安装目录、创建桌面与开始菜单快捷方式）
-- `NeteasePlaylistStudio-1.4.0-win-x64.zip` —— 免安装版（解压到单独的文件夹后运行其中的 `NeteasePlaylistStudio.exe`，可放 U 盘）
+- `NeteasePlaylistStudio-Setup-1.5.0.exe` —— 安装版（可选安装目录、创建桌面与开始菜单快捷方式，支持应用内自动更新）
+- `NeteasePlaylistStudio-1.5.0-win-x64.zip` —— 免安装版（解压到单独的文件夹后运行其中的 `NeteasePlaylistStudio.exe`，可放 U 盘）
 
 当前仅提供 Windows x64 版本，暂无移动端 App。
 
@@ -40,6 +41,7 @@
    - 「每日推荐」需要先登录：首次进入会自动读取最近播放并生成当天 20 首（约 5–30 秒，页面有进度提示）；点列表任意一首即可用内置播放器试听，播放 / 暂停 / 上一首 / 下一首 / 拖动进度条都会真实计时。听到一半切歌记为「短听」，几乎没听就切记为「跳过」，自然播完或听满 75% 记为「听完」。点「结束并总结」或播完最后一首后，页面会汇总今日听歌，并对每首跳过 / 短听的歌问「是因为这些因素不想听吗？」——可点「是，就这些」、点「不是，我来选原因」勾选通用原因并填写备注。至少实际听过 1 首并点「结束并总结」计 1 次有效蒸馏；反馈只保存在本机，会立即影响之后「换一批」、「风格蒸馏」长歌单与下一天的推荐；「换一批」不会重复当天已经推荐过的歌，「存为网易云歌单」可把当日 20 首写回成新歌单。
    - 「智能衔接」会把排序结果与过渡建议写入 `衔接排序/<时间戳>/`（`sequence_report.md`、`sequence.csv`、`sequence_plan.json`），点「按此顺序新建歌单」即可写回成新歌单。
    - 「接口工具」使用应用内置的本地接口服务（`127.0.0.1` 动态端口），不依赖外部服务；查询结果可加入「候选篮」再统一建歌单。
+   - 「检查更新」：点击侧栏底部版本号（v1.5.0）可手动检查新版本；发现新版本后顶栏右上角会出现更新胶囊，点击可查看更新内容并下载（显示进度与速度），下载完成后点「立即重启并安装」即可完成更新。安装版启动约 4 秒后也会自动检查一次，之后每 6 小时检查一次；开发模式与打包冒烟模式不检查更新。免安装 zip 版和开发模式不启用自动更新。
 
 > **安全提示**：所有写回操作只会 **新建** 歌单并追加歌曲，不会修改或删除你的原歌单。批量新建/加歌存在一定的账号风控风险，请自行决定使用频率。
 
@@ -88,6 +90,7 @@ electron/            Electron 主进程
   main.js              应用入口、窗口、生命周期
   api-server.js        进程内启动本地 NeteaseCloudMusicApi（仅监听 127.0.0.1）
   ipc.js                IPC 处理器（登录、歌单、标签、智能衔接、每日推荐、风格蒸馏长歌单、接口工具、新建歌单、导出、打开目录）
+  updater.js            应用内自动更新控制器（electron-updater，检查 / 下载 / 重启安装）
   netease.js            业务接口封装（读取走本地 API，写入走 weapi；搜索、详情、歌词、歌手、榜单、最近播放 / 相似歌曲 / 每日推荐 / 播放链接等）
   recommend.js          每日推荐与风格蒸馏纯函数（播放行为分类、口味画像、候选评分、多样性挑选、跳过原因归纳、听歌总结、有效次数与里程碑）
   sequence.js           能量 / 情绪 / 氛围估算等纯函数（供筛选与衔接使用）
@@ -103,7 +106,7 @@ python/              本地计算核心
   references/            曲风分类与 HTML/Markdown 报告生成（MIT，见 THIRD_PARTY_NOTICES.md）
 scripts/build-core.mjs  用 PyInstaller 打包 studio-core.exe
 scripts/make-icon.py    用 Pillow 生成 build/icon.ico 与应用图标（build/icon.png）
-tests/                 Node 与 Python 单元测试（util / sequence / recommend / python core）
+tests/                 Node 与 Python 单元测试（util / sequence / recommend / updater / python core）
 docs/                  架构、隐私说明与截图
 ```
 
@@ -112,6 +115,7 @@ docs/                  架构、隐私说明与截图
 ## 隐私
 
 - 所有请求都由本机主进程发出，不经过任何第三方服务器；本地接口只监听 `127.0.0.1`。
+- 安装版检查与下载更新时只访问本项目的 GitHub Releases 页面（获取 `latest.yml` 清单与新版本安装包），不会附带 Cookie 或本机听歌数据。
 - 登录 Cookie 存储在应用的本机用户数据目录（`%APPDATA%/NeteasePlaylistStudio/studio-config.json`），每日推荐、每首歌的听歌 / 跳过反馈以及风格蒸馏设置与历史长歌单（`daily`、`recommend`、`distill` 字段）也保存在同一文件中；试听时页面内的 `<audio>` 会直接向网易云音频 CDN 拉取音频流，不附带 Cookie。卸载时可自行删除。
 - 详见 [docs/PRIVACY.md](docs/PRIVACY.md)。
 

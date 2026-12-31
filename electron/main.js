@@ -7,10 +7,12 @@ const { Store } = require('./store');
 const { startApiServer } = require('./api-server');
 const netease = require('./netease');
 const { registerIpc } = require('./ipc');
+const { createUpdater } = require('./updater');
 
 let mainWindow = null;
 let store = null;
 let apiPort = 0;
+let updater = null;
 
 const isDev = process.argv.includes('--dev');
 
@@ -163,8 +165,18 @@ if (!app.requestSingleInstanceLock()) {
     } catch (e) {
       logLine('本地接口服务启动失败: ' + (e && e.message ? e.message : e));
     }
-    registerIpc({ store, getApiPort: () => apiPort, getWindow: () => mainWindow });
+    updater = createUpdater({
+      app,
+      log: logLine,
+      send: (channel, payload) => {
+        try {
+          if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload);
+        } catch { /* 窗口尚未创建或已关闭 */ }
+      },
+    });
+    registerIpc({ store, getApiPort: () => apiPort, getWindow: () => mainWindow, updater });
     createWindow();
+    if (updater) updater.start({ delayMs: 4000 });
     app.on('window-all-closed', () => app.quit());
   });
 

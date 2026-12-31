@@ -4,7 +4,7 @@
 
 | 版本 | 是否接收安全修复 |
 |---|---|
-| 1.4.x | ✅ |
+| 1.5.x | ✅ |
 
 ## 报告漏洞
 
@@ -25,4 +25,5 @@
 - `contextIsolation: true`、`nodeIntegration: false`，仅通过 `preload.js` 暴露白名单 IPC 通道。
 - 文件打开/导出路径限制在应用导出目录（`文档/NeteasePlaylistStudio`）内。
 - 登录 Cookie 只保存在本机用户目录（`%APPDATA%/NeteasePlaylistStudio/studio-config.json`），不会写入日志或发送到第三方。
+- 应用内自动更新只访问本项目的 GitHub Releases（`releases/latest/download/latest.yml` 与新版安装包），不携带 Cookie 或听歌数据；不静默下载、不强制重启，下载与安装都由用户点击触发，安装包按 `latest.yml` 中的 sha512 校验，更新源仅支持 HTTPS（`STUDIO_UPDATE_URL` 只用于本地测试）。
 - 请勿把真实的 `studio-config.json`、Cookie 或导出的个人歌单提交到本仓库。

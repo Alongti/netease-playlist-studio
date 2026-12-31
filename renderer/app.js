@@ -46,6 +46,11 @@ const state = {
     selected: 0,
     localError: '',
   },
+  update: {
+    loaded: false,
+    data: null,
+    modal: '',
+  },
 };
 
 /** 调用主进程（统一信封 {ok,data,error}） */
@@ -2287,6 +2292,276 @@ function bindDistillEvents() {
   }
 }
 
+/* ---------------- 应用内自动更新 ---------------- */
+function fmtUpdateSize(bytes) {
+  const n = Number(bytes) || 0;
+  if (n <= 0) return '0 MB';
+  if (n >= 1024 * 1024 * 1024) return (n / (1024 * 1024 * 1024)).toFixed(2) + ' GB';
+  if (n >= 1024 * 1024) return (n / (1024 * 1024)).toFixed(1) + ' MB';
+  return Math.max(1, Math.round(n / 1024)) + ' KB';
+}
+
+function fmtUpdateSpeed(bytesPerSecond) {
+  const n = Number(bytesPerSecond) || 0;
+  if (n <= 0) return '';
+  if (n >= 1024 * 1024) return (n / (1024 * 1024)).toFixed(1) + ' MB/s';
+  return Math.max(1, Math.round(n / 1024)) + ' KB/s';
+}
+
+function updateNotesHtml(st) {
+  if (!st || !st.releaseNotes) return '<p class="update-tip">本次更新包含体验优化与问题修复，重启后即可生效。</p>';
+  return `<div class="update-notes">${esc(st.releaseNotes)}</div>`;
+}
+
+function updateAvailableHtml(st, isError = false) {
+  const errBox = isError ? `<div class="update-error-box">${esc(st.error || '上次更新没有完成，请重试')}</div>` : '';
+  return `<div class="update-ver-row">
+      <span class="update-ver-tag">当前 v${esc(st.currentVersion)}</span>
+      <span class="update-ver-arrow">→</span>
+      <span class="update-ver-tag new">新版本 v${esc(st.availableVersion || '')}</span>
+    </div>
+    <p class="update-lead">新版本会在后台下载，完成后一键重启即可自动安装，不需要卸载旧版本，也会保留本机的登录状态、每日推荐与风格蒸馏数据。</p>
+    ${errBox}
+    ${updateNotesHtml(st)}`;
+}
+
+function updateProgressHtml(st) {
+  const p = st.progress || {};
+  const pct = Math.max(0, Math.min(100, Number(p.percent) || 0));
+  const speed = fmtUpdateSpeed(p.bytesPerSecond);
+  return `<div class="update-progress-box">
+      <div class="update-progress-head"><span>正在下载新版本 v${esc(st.availableVersion || '')}</span><span class="pct" id="update-progress-pct">${pct}%</span></div>
+      <div class="progress"><div class="progress-bar" id="update-progress-bar" style="width:${pct}%"></div></div>
+      <div class="update-progress-meta"><span id="update-progress-bytes">${fmtUpdateSize(p.transferred)} / ${fmtUpdateSize(p.total)}</span><span id="update-progress-speed">${speed}</span></div>
+      <p class="update-tip">下载在后台进行，你可以继续使用其他功能；完成后会提示你重启并自动安装。</p>
+    </div>`;
+}
+
+function updateDownloadingModal(st) {
+  if (state.update.modal !== 'downloading') return;
+  const p = st.progress || {};
+  const pct = Math.max(0, Math.min(100, Number(p.percent) || 0));
+  const pctEl = $('#update-progress-pct');
+  const barEl = $('#update-progress-bar');
+  const bytesEl = $('#update-progress-bytes');
+  const speedEl = $('#update-progress-speed');
+  if (pctEl) pctEl.textContent = pct + '%';
+  if (barEl) barEl.style.width = pct + '%';
+  if (bytesEl) bytesEl.textContent = `${fmtUpdateSize(p.transferred)} / ${fmtUpdateSize(p.total)}`;
+  if (speedEl) speedEl.textContent = fmtUpdateSpeed(p.bytesPerSecond);
+}
+
+function showUpdateAvailableModal(st, isError = false) {
+  state.update.modal = 'available';
+  openModalHtml({
+    title: isError ? '更新下载失败' : `发现新版本 v${st.availableVersion || ''}`,
+    html: updateAvailableHtml(st, isError),
+    footer: true,
+    okText: isError ? '重试下载' : '下载更新',
+    onOk: async () => {
+      closeModalSilent();
+      state.update.modal = '';
+      await startUpdateDownload();
+      return true;
+    },
+    onCancel: () => { state.update.modal = ''; },
+  });
+}
+
+function showDownloadingModal(st) {
+  state.update.modal = 'downloading';
+  openModalHtml({
+    title: `正在下载更新 v${st.availableVersion || ''}`,
+    html: updateProgressHtml(st),
+    footer: false,
+    onCancel: () => { state.update.modal = ''; },
+  });
+}
+
+function showDownloadedModal(st) {
+  state.update.modal = 'downloaded';
+  openModalHtml({
+    title: `更新已就绪 v${st.availableVersion || ''}`,
+    html: `<div class="update-ready"><span class="ico">✓</span><span>新版本 v${esc(st.availableVersion || '')} 已下载完成</span></div>
+      <p class="update-lead">点击「立即重启并安装」后，应用会自动退出、完成更新并重新打开，通常只需要几秒钟。你保存在本机的登录状态、歌单记录和风格蒸馏数据都会保留。</p>
+      <p class="update-tip">如果暂时不想重启，也可以继续使用；下次关闭应用时也会自动完成安装。</p>`,
+    footer: true,
+    okText: '立即重启并安装',
+    onOk: async () => {
+      await installUpdateNow();
+      return true;
+    },
+    onCancel: () => { state.update.modal = ''; },
+  });
+}
+
+async function startUpdateDownload() {
+  try {
+    const st = await call('update:download');
+    state.update.data = st;
+    renderUpdate();
+    if (st.status === 'downloading') showDownloadingModal(st);
+    else if (st.status === 'downloaded') showDownloadedModal(st);
+  } catch (e) {
+    toast(e.message, 'err');
+  }
+}
+
+async function installUpdateNow() {
+  try {
+    const st = await call('update:install');
+    state.update.data = st || state.update.data;
+    closeModalSilent();
+    state.update.modal = '';
+    renderUpdate();
+    toast('正在退出并安装更新，请稍候…');
+  } catch (e) {
+    toast(e.message, 'err');
+  }
+}
+
+function renderUpdate() {
+  const st = state.update.data;
+  const pill = $('#update-pill');
+  const ver = $('#app-version');
+  if (!st) return;
+  if (ver) {
+    if (state.info && state.info.version) ver.textContent = 'v' + state.info.version;
+    else if (st.currentVersion) ver.textContent = 'v' + st.currentVersion;
+    const active = ['available', 'downloading', 'downloaded'].includes(st.status);
+    ver.classList.toggle('has-update', active);
+    ver.classList.toggle('unsupported', !st.supported);
+    if (!st.supported) {
+      ver.title =
+        st.reason === 'dev'
+          ? '开发模式不检查更新；安装版支持应用内自动更新'
+          : st.reason === 'smoke'
+            ? '测试模式下不检查更新'
+            : st.reason === 'missing'
+              ? '更新组件不可用'
+              : '当前版本不支持应用内自动更新';
+    } else if (['available', 'downloading', 'downloaded'].includes(st.status)) {
+      ver.title = '有新版本，点击查看更新';
+    } else if (st.status === 'checking') {
+      ver.title = '正在检查更新…';
+    } else {
+      ver.title = '点击检查更新';
+    }
+  }
+  if (!pill) return;
+  let text = '';
+  let cls = '';
+  let clickable = true;
+  if (st.status === 'checking' && st.manual) {
+    text = '检查更新中…';
+    cls = 'checking';
+    clickable = false;
+  } else if (st.status === 'available') {
+    text = `发现新版本 v${st.availableVersion || ''} · 立即更新`;
+    cls = 'available';
+  } else if (st.status === 'downloading') {
+    text = `正在下载更新 ${Math.max(0, Math.min(100, Number(st.progress && st.progress.percent) || 0))}%`;
+    cls = 'downloading';
+  } else if (st.status === 'downloaded') {
+    text = `新版本 v${st.availableVersion || ''} 已就绪 · 重启安装`;
+    cls = 'downloaded';
+  } else if (st.status === 'installing') {
+    text = '正在重启并安装更新…';
+    cls = 'installing';
+    clickable = false;
+  } else if (st.status === 'error' && st.manual) {
+    text = st.availableVersion ? '更新下载失败 · 重试' : '更新检查失败 · 重试';
+    cls = 'error';
+  }
+  if (!text) {
+    pill.classList.add('hidden');
+    pill.disabled = true;
+    return;
+  }
+  pill.className = 'update-pill ' + cls;
+  pill.textContent = text;
+  pill.disabled = !clickable;
+  pill.title = st.status === 'error' ? st.error || '点击重试' : text;
+}
+
+function applyUpdateState(st, initial = false) {
+  if (!st || typeof st !== 'object') return;
+  const prev = state.update.data;
+  state.update.data = st;
+  state.update.loaded = true;
+  renderUpdate();
+  updateDownloadingModal(st);
+  if (!initial) handleUpdateTransition(prev, st);
+}
+
+function handleUpdateTransition(prev, st) {
+  const prevStatus = prev && prev.status;
+  if (prevStatus === st.status) return;
+  if (st.status === 'available') {
+    if (!st.manual && state.update.modal === '') {
+      toast(`发现新版本 v${st.availableVersion || ''}，点击右上角即可更新`, 'ok');
+    }
+  } else if (st.status === 'downloaded') {
+    toast(`新版本 v${st.availableVersion || ''} 已下载完成`, 'ok');
+    if (['available', 'downloading', 'downloaded'].includes(state.update.modal)) showDownloadedModal(st);
+  } else if (st.status === 'error') {
+    if (state.update.modal === 'downloading') {
+      if (st.availableVersion) showUpdateAvailableModal(st, true);
+      else {
+        closeModalSilent();
+        state.update.modal = '';
+        toast(st.error || '更新失败', 'err');
+      }
+    } else if (st.manual) {
+      toast(st.error || '更新失败', 'err');
+    }
+  } else if (st.status === 'not-available' && st.manual && state.update.modal === '') {
+    // 手动检查的结果也会由 manualCheckUpdate 提示；这里仅作兜底
+  }
+}
+
+async function manualCheckUpdate() {
+  try {
+    const st = await call('update:check');
+    applyUpdateState(st);
+    if (st.status === 'not-available') toast(`已是最新版本 v${st.currentVersion}`, 'ok');
+    else if (st.status === 'available') showUpdateAvailableModal(st, false);
+  } catch (e) {
+    toast(e.message, 'err');
+  }
+}
+
+async function onUpdatePillClick() {
+  const st = state.update.data;
+  if (!st) return;
+  if (st.status === 'available') showUpdateAvailableModal(st, false);
+  else if (st.status === 'downloading') showDownloadingModal(st);
+  else if (st.status === 'downloaded') showDownloadedModal(st);
+  else if (st.status === 'error') {
+    if (st.availableVersion) showUpdateAvailableModal(st, true);
+    else manualCheckUpdate();
+  }
+}
+
+async function onAppVersionClick() {
+  const st = state.update.data;
+  if (!st) return;
+  if (!st.supported) {
+    toast(st.reason === 'dev' ? '开发模式不检查更新，安装版支持应用内自动更新' : '当前模式不检查更新', '');
+    return;
+  }
+  if (st.status === 'available' || st.status === 'downloading' || st.status === 'downloaded' || st.status === 'error') {
+    await onUpdatePillClick();
+    return;
+  }
+  if (st.status === 'checking') return;
+  if (st.status === 'installing') {
+    toast('正在重启并安装更新…');
+    return;
+  }
+  await manualCheckUpdate();
+}
+
 /* ---------------- 初始化与事件绑定 ---------------- */
 function bindEvents() {
   // 导航
@@ -2331,6 +2606,11 @@ function bindEvents() {
     if (!modalState.onOk) return;
     try { await modalState.onOk(); } catch (e) { toast(e.message, 'err'); }
   });
+
+  // 应用内自动更新
+  $('#update-pill').addEventListener('click', onUpdatePillClick);
+  $('#app-version').addEventListener('click', onAppVersionClick);
+  window.studio.on('update:status', (st) => applyUpdateState(st));
 
   // 解析与重构
   $('#refactor-run').addEventListener('click', runRefactor);
@@ -2637,6 +2917,10 @@ async function init() {
   try {
     state.info = await call('app:info');
     $('#app-version').textContent = 'v' + state.info.version;
+  } catch {}
+  try {
+    const us = await call('update:state');
+    applyUpdateState(us, true);
   } catch {}
   try {
     const st = await call('auth:status');

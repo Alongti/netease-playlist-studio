@@ -5,6 +5,10 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 const INVOKE_CHANNELS = new Set([
   'app:info',
+  'update:state',
+  'update:check',
+  'update:download',
+  'update:install',
   'auth:status',
   'auth:refresh',
   'auth:qr',
@@ -39,7 +43,7 @@ const INVOKE_CHANNELS = new Set([
   'shell:openExternal',
 ]);
 
-const EVENT_CHANNELS = new Set(['classify:progress', 'playlist:progress', 'sequence:progress', 'daily:progress', 'distill:progress', 'distill:done', 'distill:error', 'task:log']);
+const EVENT_CHANNELS = new Set(['classify:progress', 'playlist:progress', 'sequence:progress', 'daily:progress', 'distill:progress', 'distill:done', 'distill:error', 'update:status', 'task:log']);
 
 contextBridge.exposeInMainWorld('studio', {
   /** @param {string} channel @param {any} payload */

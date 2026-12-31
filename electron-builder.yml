@@ -4,6 +4,9 @@ copyright: Copyright (c) 2026 NeteasePlaylistStudio contributors
 directories:
   output: dist
   buildResources: build
+publish:
+  provider: generic
+  url: https://github.com/Alongti/netease-playlist-studio/releases/latest/download
 files:
   - electron/**
   - renderer/**
