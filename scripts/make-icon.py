@@ -7,6 +7,16 @@
 from __future__ import annotations
 
 import os
+import sys
+
+# 部分环境（如 GitHub Actions 的 Windows runner）默认控制台编码不是 UTF-8，
+# 直接打印中文会抛 UnicodeEncodeError；这里统一改为 UTF-8 并对无法编码的字符兜底。
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        try:
+            _stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
 
 from PIL import Image, ImageDraw
 

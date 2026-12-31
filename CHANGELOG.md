@@ -22,6 +22,10 @@
 - `electron-builder.yml` 增加 `publish: generic` 配置指向 GitHub Releases 最新发布；发布工作流同时上传 `dist/latest.yml` 与 `dist/*.blockmap`，供应用内更新校验与差分下载使用。
 - 侧栏版本号更新为 v1.5.0 并支持点击检查更新。
 
+### 修复
+
+- `scripts/make-icon.py` 启动时把标准输出 / 标准错误切换为 UTF-8（并对无法编码的字符做替换），修复在 GitHub Actions 的 Windows runner（默认 cp1252 编码）上打印中文进度时抛出 `UnicodeEncodeError`、导致发布工作流在「Generate app icon」步骤失败的问题。
+
 ## [1.4.0] - 2026-12-31
 
 ### 新增
