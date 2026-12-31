@@ -13,6 +13,12 @@ const INVOKE_CHANNELS = new Set([
   'playlists:list',
   'playlist:get',
   'classify:fetch',
+  'daily:today',
+  'daily:generate',
+  'daily:url',
+  'daily:event',
+  'daily:summary',
+  'daily:feedback',
   'playlist:create',
   'playlist:delete',
   'refactor:run',
@@ -30,7 +36,7 @@ const INVOKE_CHANNELS = new Set([
   'shell:openExternal',
 ]);
 
-const EVENT_CHANNELS = new Set(['classify:progress', 'playlist:progress', 'sequence:progress', 'task:log']);
+const EVENT_CHANNELS = new Set(['classify:progress', 'playlist:progress', 'sequence:progress', 'daily:progress', 'task:log']);
 
 contextBridge.exposeInMainWorld('studio', {
   /** @param {string} channel @param {any} payload */
