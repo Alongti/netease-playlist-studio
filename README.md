@@ -6,7 +6,7 @@
   <img alt="platform" src="https://img.shields.io/badge/platform-Windows%2010%2F11-4f6ef7" />
   <img alt="electron" src="https://img.shields.io/badge/Electron-45-2b2e3b" />
   <img alt="license" src="https://img.shields.io/badge/license-MIT-1d9d61" />
-  <img alt="version" src="https://img.shields.io/badge/version-2.0.2-e0352b" />
+  <img alt="version" src="https://img.shields.io/badge/version-2.0.3-e0352b" />
 </p>
 
 ## ✨ 特性
@@ -25,15 +25,15 @@
 - 🔀 **智能衔接**：按 BPM、曲风、标签、能量、情绪、语种、年代 7 个维度求解播放顺序，可导出报告或新建歌单
 - 🗂️ **风格分组报告**：合并全部自建歌单，生成 HTML / Markdown 分组报告（只读）
 - 🧰 **接口工具**：搜索歌曲、详情、百科标签、歌词、歌手热门、排行榜，结果可加入「候选篮」再建歌单
-- 🔄 **应用内自动更新**：每次启动自动检查版本并提醒「有新版本 / 已是最新」；支持后台下载进度与一键重启安装，保留登录与听歌数据
+- 🔄 **应用内自动更新**：每次启动自动检查版本，发现新版本直接弹窗提示并展示精简更新内容；无新版本提示「已是最新」，支持后台下载进度与一键重启安装，保留登录与听歌数据
 - ☁️ **账号与云同步（规划中）**：后续接入自有云服务器，登录可选、数据可上云；当前界面暂不显示，全部数据仅保存在本机
 
 ## 📥 下载与安装
 
 到 [Releases](../../releases) 下载：
 
-- `NeteasePlaylistStudio-Setup-2.0.2.exe` —— 安装版（可选安装目录、桌面 / 开始菜单快捷方式、应用内自动更新）
-- `NeteasePlaylistStudio-2.0.2-win-x64.zip` —— 免安装版（解压后运行 `NeteasePlaylistStudio.exe`，可放 U 盘）
+- `NeteasePlaylistStudio-Setup-2.0.3.exe` —— 安装版（可选安装目录、桌面 / 开始菜单快捷方式、应用内自动更新）
+- `NeteasePlaylistStudio-2.0.3-win-x64.zip` —— 免安装版（解压后运行 `NeteasePlaylistStudio.exe`，可放 U 盘）
 
 当前仅提供 Windows x64 版本，暂无移动端 App。
 
@@ -48,7 +48,7 @@
    - 📻 「每日推荐」：每天 20 首，按真实收听时长记录听完 / 短听 / 跳过，结束总结并反馈跳过原因
    - 🔀 「智能衔接」：生成播放顺序与过渡建议并导出报告
    - 🧰 「接口工具」：搜索、详情、歌手热门、排行榜，结果可加入「候选篮」再建歌单
-   - 🔄 「检查更新」：点侧栏底部版本号（v2.0.2）可手动检查；安装版每次启动自动检查并提示有无新版本，发现更新后下载并一键重启安装（开发模式、测试模式与免安装 zip 版不启用自动更新）
+   - 🔄 「检查更新」：点侧栏底部版本号（v2.0.3）可手动检查；安装版每次启动自动检查并提示有无新版本，发现更新后下载并一键重启安装（开发模式、测试模式与免安装 zip 版不启用自动更新）
 
 > 💡 **安全提示**：写回操作只会新建歌单并追加歌曲，不会修改或删除你的原歌单。批量新建 / 加歌存在一定账号风控风险，请自行决定使用频率。
 

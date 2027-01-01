@@ -2321,7 +2321,30 @@ function fmtUpdateSpeed(bytesPerSecond) {
 
 function updateNotesHtml(st) {
   if (!st || !st.releaseNotes) return '<p class="update-tip">本次更新包含体验优化与问题修复，重启后即可生效。</p>';
-  return `<div class="update-notes">${esc(st.releaseNotes)}</div>`;
+  // 更新内容保持简短：最多 5 行、每行 64 字、总计 260 字，超出以省略号结尾
+  const MAX_LINES = 5;
+  const MAX_LINE = 64;
+  const MAX_TOTAL = 260;
+  const raw = String(st.releaseNotes).split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+  const out = [];
+  let total = 0;
+  let truncated = false;
+  for (const row of raw) {
+    if (out.length >= MAX_LINES) { truncated = true; break; }
+    let line = row.replace(/^[-*•·]\s*/, '').trim();
+    if (!line) continue;
+    if (line.length > MAX_LINE) { line = line.slice(0, MAX_LINE - 1).trimEnd() + '…'; truncated = true; }
+    const bullet = '• ' + line;
+    if (total + bullet.length > MAX_TOTAL) { truncated = true; break; }
+    out.push(bullet);
+    total += bullet.length + 1;
+  }
+  if (!out.length) return '<p class="update-tip">本次更新包含体验优化与问题修复，重启后即可生效。</p>';
+  if (truncated) {
+    const last = out[out.length - 1].replace(/…$/, '');
+    out[out.length - 1] = last.slice(0, MAX_LINE - 1).trimEnd() + '…';
+  }
+  return `<div class="update-notes">${esc(out.join('\n'))}</div>`;
 }
 
 function updateAvailableHtml(st, isError = false) {
@@ -2510,7 +2533,12 @@ function handleUpdateTransition(prev, st) {
   if (prevStatus === st.status) return;
   if (st.status === 'available') {
     if (!st.manual && state.update.modal === '') {
-      toast(`发现新版本 v${st.availableVersion || ''}，点击右上角即可更新`, 'ok');
+      if (st.startup) {
+        // 启动自检发现新版本：直接弹窗提示版本更新并展示精简更新内容
+        showUpdateAvailableModal(st, false);
+      } else {
+        toast(`发现新版本 v${st.availableVersion || ''}，点击右上角即可更新`, 'ok');
+      }
     }
   } else if (st.status === 'downloaded') {
     toast(`新版本 v${st.availableVersion || ''} 已下载完成`, 'ok');

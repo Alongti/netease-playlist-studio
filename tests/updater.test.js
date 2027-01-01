@@ -301,6 +301,17 @@ test('周期/手动检查不标记 startup；冒烟模拟 not-available 也走�
   assert.equal(st.startup, true);
   assert.equal(st.manual, false);
   mock.updater.dispose();
+
+  const mockAvail = make({ isPackaged: false, env: { STUDIO_SMOKE: '1', STUDIO_UPDATE_MOCK: 'startup-available' } });
+  assert.equal(mockAvail.updater.snapshot().status, 'idle');
+  mockAvail.updater.start({ delayMs: 5, intervalMs: 0 });
+  await new Promise((r) => setTimeout(r, 320));
+  const st2 = mockAvail.updater.snapshot();
+  assert.equal(st2.status, 'available');
+  assert.equal(st2.startup, true);
+  assert.equal(st2.manual, false);
+  assert.equal(st2.availableVersion, '9.9.9');
+  mockAvail.updater.dispose();
 });
 
 test('createBaseState 返回独立的进度对象', () => {

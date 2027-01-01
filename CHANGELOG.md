@@ -2,6 +2,18 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [2.0.3] - 2027-01-01
+
+### 新增
+
+- **启动自检发现新版本时自动弹窗提示**：每次启动自检若发现新版本，直接弹窗「发现新版本 vX」并展示本次更新内容，可点击「下载更新」或关闭稍后处理；周期检查仍以顶栏胶囊 + toast 提醒，手动检查行为不变。
+- **更新内容精简展示**：`renderer/app.js` 的 `updateNotesHtml` 对更新说明做精简（最多 5 行、每行最多 64 字、总计最多 260 字，超出以省略号结尾；空内容回退为通用提示），避免弹窗内容过长。
+- `electron/updater.js`：冒烟模拟新增 `STUDIO_UPDATE_MOCK=startup-available`（初始保持 idle，由 `start()` 启动自检转为 available，用于验证启动弹窗）；`tests/updater.test.js` 补充对应断言（Node 测试仍 85 项，全部通过）。
+
+### 变更
+
+- 版本号升至 **2.0.3**（按 v2.0.1 → v2.0.2 → v2.0.3 顺序迭代），打包产物为 `NeteasePlaylistStudio-Setup-2.0.3.exe` 与 `NeteasePlaylistStudio-2.0.3-win-x64.zip`。
+
 ## [2.0.2] - 2027-01-01
 
 ### 新增

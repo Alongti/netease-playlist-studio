@@ -241,6 +241,8 @@ function createUpdater({ app, send, env = process.env, autoUpdater = null, log =
         state = { ...state, status: 'error', manual: true, error: '网络不可用或连接超时，请检查网络后重试', lastCheckedAt: Date.now() };
       } else if (mockMode === 'not-available') {
         state = { ...state, status: 'not-available', manual: false, lastCheckedAt: Date.now() };
+      } else if (mockMode === 'startup-available') {
+        // 保持 idle，等待 start() 的启动自检触发 available 状态流（冒烟测试弹窗用）
       }
       return;
     }
