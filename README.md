@@ -6,17 +6,18 @@
   <img alt="platform" src="https://img.shields.io/badge/platform-Windows%2010%2F11-4f6ef7" />
   <img alt="electron" src="https://img.shields.io/badge/Electron-45-2b2e3b" />
   <img alt="license" src="https://img.shields.io/badge/license-MIT-1d9d61" />
-  <img alt="version" src="https://img.shields.io/badge/version-2.0.3-e0352b" />
+  <img alt="version" src="https://img.shields.io/badge/version-2.0.4-e0352b" />
 </p>
 
 ## ✨ 特性
 
-- 🎧 **多平台切换**：网易云音乐、本地音乐已接入；QQ 音乐、酷狗、酷我、汽水接口预留，各平台账号、内容与配色互不影响
+- 🎧 **多平台切换**：网易云音乐、本地音乐完整接入；QQ 音乐（匿名搜索 / 歌曲详情 / 歌词）、酷狗（匿名搜索）、酷我已接入匿名适配器，汽水音乐预留；各平台账号、内容与配色互不影响
 - 🎨 **平台配色**：跟随平台 / 统一配色 / 自定义主色与强调色，实时预览
 - 📂 **本地曲库**：扫描 MP3 / FLAC / WAV / M4A / AAC / OGG / OPUS / WMA / APE / AIFF，自动读取标签、封面与同名 `.lrc` 歌词
 - 🔓 **加密音乐内置解码**：网易云 `.ncm`、QQ 音乐 QMC（`.qmc0/.qmcflac/.mflac/.mgg` 等）、酷狗 `.kgm/.kgma/.vpr`、酷我 `.kwm`、虾米 `.xm`、QQ TM（`.tm0/.tm2/.tm3/.tm6`），扫描即解密读取标题 / 歌手 / 专辑 / 封面 / 时长，边读边解密播放，不生成解密文件
 - ▶️ **统一播放器**：播放 / 暂停 / 上下首 / 进度 / 音量，四档音质（标准 / 较高 / 极高 / 无损），同步歌词（翻译对照、点击跳转）
-- 🔍 **在线试听**：搜索网易云曲库直接试听
+- 💿 **歌曲详情 · 完整播放器**：点击每日推荐卡片或底部播放条打开深色详情页：黑胶旋转封面、歌词 / 百科 / 相似推荐三标签页，底部红心（喜欢状态与数量）、评论数、上一首 / 播放暂停 / 下一首、播放队列、音质、加入歌单、歌词、音量、更多菜单；数据按当前平台能力适配，未接入的部分给出中文提示
+- 🔍 **在线试听**：搜索网易云曲库直接试听（把 QQ 音乐 / 酷狗 / 酷我设为当前平台后，音乐库在线搜索改用对应平台匿名接口）
 - ⭐ **风格蒸馏 · 长歌单**：累计有效蒸馏次数后自动生成 30 / 50 / 80 首长歌单，保留最近 5 份历史，可一键存为网易云歌单
 - 📻 **每日推荐 · 听歌蒸馏**：每天 20 首，按真实收听时长记录听完 / 听了一段 / 短听 / 跳过，跳过原因会降低同类候选权重
 - 🧩 **歌单解析与重构**：读取歌单，按语种×年代分组、排序、去重，导出 `report.md` / `analysis.csv` / `restructured_plan.json`，可一键新建歌单
@@ -25,15 +26,15 @@
 - 🔀 **智能衔接**：按 BPM、曲风、标签、能量、情绪、语种、年代 7 个维度求解播放顺序，可导出报告或新建歌单
 - 🗂️ **风格分组报告**：合并全部自建歌单，生成 HTML / Markdown 分组报告（只读）
 - 🧰 **接口工具**：搜索歌曲、详情、百科标签、歌词、歌手热门、排行榜，结果可加入「候选篮」再建歌单
-- 🔄 **应用内自动更新**：每次启动自动检查版本，发现新版本直接弹窗提示并展示精简更新内容；无新版本提示「已是最新」，支持后台下载进度与一键重启安装，保留登录与听歌数据
+- 🔄 **应用内自动更新**：每次启动自动检查版本，发现新版本直接弹窗提示并展示精简更新内容；无新版本提示「已是最新」，支持后台下载进度、**暂停下载**与**重新下载**（重新建立连接、进度从头开始），一键重启安装并保留登录与听歌数据
 - ☁️ **账号与云同步（规划中）**：后续接入自有云服务器，登录可选、数据可上云；当前界面暂不显示，全部数据仅保存在本机
 
 ## 📥 下载与安装
 
 到 [Releases](../../releases) 下载：
 
-- `NeteasePlaylistStudio-Setup-2.0.3.exe` —— 安装版（可选安装目录、桌面 / 开始菜单快捷方式、应用内自动更新）
-- `NeteasePlaylistStudio-2.0.3-win-x64.zip` —— 免安装版（解压后运行 `NeteasePlaylistStudio.exe`，可放 U 盘）
+- `NeteasePlaylistStudio-Setup-2.0.4.exe` —— 安装版（可选安装目录、桌面 / 开始菜单快捷方式、应用内自动更新）
+- `NeteasePlaylistStudio-2.0.4-win-x64.zip` —— 免安装版（解压后运行 `NeteasePlaylistStudio.exe`，可放 U 盘）
 
 当前仅提供 Windows x64 版本，暂无移动端 App。
 
@@ -43,12 +44,12 @@
 2. 也可跳过登录，直接粘贴公开歌单链接或 ID（如 `https://music.163.com/playlist?id=3778678` 或 `3778678`）
 3. 各页面速览（输出统一保存在 `文档/NeteasePlaylistStudio/`，可在结果区点「打开输出文件夹」查看）：
    - 🎛️ 「平台与外观」：查看平台状态、切换当前平台，选择跟随平台 / 统一配色 / 自定义配色方案
-   - 📚 「音乐库」：点「添加文件夹」自动扫描（标签、封面、`.lrc` 歌词与各平台加密文件）；支持搜索网易云歌曲在线试听；底部播放器切音质、看同步歌词
+   - 📚 「音乐库」：点「添加文件夹」自动扫描（标签、封面、`.lrc` 歌词与各平台加密文件）；支持搜索网易云歌曲在线试听（当前平台为 QQ 音乐 / 酷狗 / 酷我 时改用对应平台匿名搜索）；底部播放器切音质、看同步歌词，点击播放条打开歌曲详情页
    - ⭐ 「风格蒸馏」：默认主页，累计有效蒸馏次数并自动生成 / 手动重新蒸馏长歌单
    - 📻 「每日推荐」：每天 20 首，按真实收听时长记录听完 / 短听 / 跳过，结束总结并反馈跳过原因
    - 🔀 「智能衔接」：生成播放顺序与过渡建议并导出报告
    - 🧰 「接口工具」：搜索、详情、歌手热门、排行榜，结果可加入「候选篮」再建歌单
-   - 🔄 「检查更新」：点侧栏底部版本号（v2.0.3）可手动检查；安装版每次启动自动检查并提示有无新版本，发现更新后下载并一键重启安装（开发模式、测试模式与免安装 zip 版不启用自动更新）
+   - 🔄 「检查更新」：点侧栏底部版本号（v2.0.4）可手动检查；安装版每次启动自动检查并提示有无新版本，发现更新后下载并一键重启安装（开发模式、测试模式与免安装 zip 版不启用自动更新）
 
 > 💡 **安全提示**：写回操作只会新建歌单并追加歌曲，不会修改或删除你的原歌单。批量新建 / 加歌存在一定账号风控风险，请自行决定使用频率。
 
@@ -99,6 +100,8 @@ electron/            Electron 主进程
   ipc.js                IPC 处理器（登录、歌单、标签、智能衔接、每日推荐、风格蒸馏长歌单、接口工具、新建歌单、导出、打开目录）
   updater.js            应用内自动更新控制器（electron-updater，启动自检 / 下载 / 重启安装）
   platforms.js          多平台注册表与主题规则（平台元数据 / 品牌配色 / 配色方案规范化）
+  platform-adapters.js  第三方平台适配器注册、能力矩阵与 IPC 通道（platform:adapterInfo / search / songDetail / songUrl / lyric）
+  adapters/             QQ 音乐 / 酷狗 / 酷我 / 汽水匿名公开接口适配器（http.js、qq.js、kugou.js、kuwo.js、soda.js）
   lyrics.js             LRC 歌词解析（时间轴 / 翻译合并，纯函数）
   local-library.js      本地曲库扫描与音频标签解析（ID3v2 / ID3v1 / FLAC、同名 .lrc）
   audio-tags.js         解密后音频的容器嗅探与内嵌标签 / 封面 / 时长解析（ID3v2 / FLAC / OGG / M4A / WAV）
@@ -126,8 +129,9 @@ python/              本地计算核心
   references/            曲风分类与 HTML/Markdown 报告生成（MIT，见 THIRD_PARTY_NOTICES.md）
 scripts/build-core.mjs  用 PyInstaller 打包 studio-core.exe
 scripts/make-icon.py    用 Pillow 生成 build/icon.ico 与应用图标（build/icon.png）
-tests/                 Node 与 Python 单元测试（util / sequence / recommend / updater / platforms / ncm / qmc / other-decoders / decoders / python core）
-docs/                  架构、隐私说明与截图
+scripts/find-encrypted-samples.js  只读扫描本机加密音乐样本（.ncm / .qmc* / .mflac* / .kgm* / .kwm / .xm / .tm*），供真实样本验证用
+tests/                 Node 与 Python 单元测试（util / sequence / recommend / updater / platforms / platform-adapters / player-detail / find-samples / ncm / qmc / other-decoders / decoders / python core）
+docs/                  架构、隐私说明、平台接口探测记录（NETWORK_PROBE.md）与截图
 ```
 
 更多设计说明见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
@@ -135,6 +139,7 @@ docs/                  架构、隐私说明与截图
 ## 🔒 隐私
 
 - 所有请求都由本机主进程发出，不经过任何第三方服务器；本地接口只监听 `127.0.0.1`
+- QQ 音乐 / 酷狗 / 酷我匿名适配器只向对应平台公开接口发固定匿名请求，不携带 Cookie 或账号数据；需要登录 / 会员的播放与歌词接口直接中文降级，不绕过付费限制
 - 安装版检查 / 下载更新时只访问本项目的 GitHub Releases 页面，不附带 Cookie 或听歌数据
 - 登录 Cookie 与每日推荐、听歌反馈、风格蒸馏记录、配色方案、本地曲库索引保存在本机 `%APPDATA%/NeteasePlaylistStudio/studio-config.json`；本地内嵌封面缓存在同目录 `local-covers/`
 - 各平台加密文件只在扫描读标签与播放时于内存流中实时解密，不会把解密后的音频写入磁盘

@@ -7,6 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 
 const platforms = require('../electron/platforms');
+const adapterRegistry = require('../electron/platform-adapters');
 const lyrics = require('../electron/lyrics');
 const localLibrary = require('../electron/local-library');
 const { Store } = require('../electron/store');
@@ -28,17 +29,32 @@ test('平台列表覆盖网易云 / 本地 / QQ 音乐 / 酷狗 / 酷我 / 汽�
   assert.equal(byId.netease.loginMode, 'qr');
   assert.equal(byId.local.status, 'ready');
   assert.equal(byId.local.loginMode, 'none');
-  for (const id of ['qq', 'kugou', 'kuwo', 'soda']) {
-    assert.equal(byId[id].status, 'reserved');
-    assert.equal(byId[id].loginMode, 'reserved');
+
+  // QQ / 酷狗 / 酷我：匿名部分能力接入；汽水：仍为预留
+  const partial = ['qq', 'kugou', 'kuwo'];
+  for (const id of partial) {
+    assert.equal(byId[id].status, 'ready');
+    assert.equal(byId[id].loginMode, 'none');
+    assert.equal(byId[id].adapter, true);
     assert.ok(byId[id].color.startsWith('#'));
   }
+  assert.equal(byId.soda.status, 'reserved');
+  assert.equal(byId.soda.loginMode, 'reserved');
+  assert.equal(byId.soda.adapter, false);
+
+  // 元数据能力矩阵与适配器注册表一致
+  for (const p of list) {
+    assert.deepEqual(p.capabilities, adapterRegistry.platformCapabilities(p.id));
+  }
+
   // 每个平台颜色互不相同
   assert.equal(new Set(list.map((p) => p.color)).size, list.length);
   // 返回的是拷贝，不会改到常量
   const copy = platforms.listPlatforms();
   copy[0].gradient[0] = '#000000';
+  copy[2].capabilities.search = false;
   assert.notEqual(platforms.listPlatforms()[0].gradient[0], '#000000');
+  assert.equal(platforms.listPlatforms()[2].capabilities.search, true);
 });
 
 test('normalizePlatformId / isPlatformId / getPlatform 处理非法输入', () => {

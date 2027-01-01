@@ -5,10 +5,10 @@
 >
 > - 仓库路径：`D:\DSH-DB\netease-playlist-studio`
 > - 远端：`origin https://github.com/Alongti/netease-playlist-studio.git`
-> - 当前分支 / HEAD：`main` @ `24c3a31`（**v2.0.2**：启动自检版本并提醒 + README 文案改版；已本地提交并 push `origin/main`，**尚未打 tag、未打包发布**，见 §11）。此前：tag `v2.0.1` = `1ddc7b9`；UI 增量 `e3b04fa`：隐藏账号卡片（原误写 `ef0a2d5`，已更正，见 §11）
-> - 当前版本：`package.json` = `2.0.2`，`python/studio_core.py` `VERSION = "2.0.2"`，`renderer/index.html` 页脚 v2.0.2，README 徽章 / 下载名 2.0.2
-> - 最后核对：2027-01-01（UTC+8），Node 测试 **85/85** 通过，Python 测试 14/14 通过
-> - 上次更新：2027-01-01（建立本文件 + 隐藏账号与同步卡片增量记录 + fastsh 工具环境补充见 §12 + **v2.0.2 启动自检与 README 文案改版记录（§2 / §11）**）
+> - 当前分支 / HEAD：`main` @ `9269755`（v2.0.3 发布后本地增量：`3af2dc0` R-027 更新暂停与重下 → `82e8a3a` R-026 歌曲详情播放器 → `9269755` R-028 平台匿名适配器，**未 push、未打 tag、未发布**，见 §11）。此前：`d0420f0` = v2.0.3；tag `v2.0.1` = `1ddc7b9`；UI 增量 `e3b04fa`
+> - 当前版本：`package.json` = `2.0.3`（未升版本），`python/studio_core.py` `VERSION = "2.0.3"`，`renderer/index.html` 页脚 v2.0.3，README 徽章 / 下载名 2.0.3
+> - 最后核对：2027-01-01（UTC+8），Node 测试 **113/113** 通过（12 文件），Python 测试 14/14 通过
+> - 上次更新：2027-01-01（R-026 歌曲详情播放器 + R-027 更新暂停/重新下载 + R-028 QQ/酷狗/酷我匿名适配器 + R-008 真实样本核查，见 §11）
 
 ---
 
@@ -42,8 +42,8 @@
 | 开发依赖 | `electron 45.8.3`、`electron-builder 26.18.0` |
 | 打包配置 | `electron-builder.yml`：appId `com.github.neteaseplayliststudio`，asar，publish `generic` → GitHub Releases `releases/latest/download` |
 | 许可证 | MIT（`LICENSE` © 2026 NeteasePlaylistStudio contributors） |
-| 当前版本 | **2.0.2**（HEAD `24c3a31`，2027-01-01；已 push main，未打 tag、未打包发布） |
-| 测试基线 | Node `npm test` = **85 项**；Python `unittest` = **14 项** |
+| 当前版本 | **2.0.3**（`d0420f0` 已发布 v2.0.3；其后的本地增量提交 `3af2dc0` / `82e8a3a` / `9269755` 未 push、未发版、未升版本号） |
+| 测试基线 | Node `npm test` = **113 项**（12 文件）；Python `unittest` = **14 项** |
 | 数据存放 | `%APPDATA%/NeteasePlaylistStudio/studio-config.json`、`…/local-covers/`；导出文件在 `文档/NeteasePlaylistStudio/` |
 | 本地 dist 状态 | 仅到 `1.5.0` 的安装包 / zip / `latest.yml`（v2.0.x 尚未在本地重新打包） |
 | 发布方式 | push tag `v*` 触发 `.github/workflows/release.yml`（**必须经用户明确同意**） |
@@ -65,13 +65,13 @@
 |---|---|---|---|---|
 | `netease` | 网易云音乐 | `ready`（已接入） | 扫码登录 | 网易云红 |
 | `local` | 本地音乐 | `ready`（已接入） | 免登录 | 青绿 |
-| `qq` | QQ 音乐 | `reserved`（预留） | 预留 | QQ 绿 |
-| `kugou` | 酷狗音乐 | `reserved` | 预留 | 酷狗蓝 |
-| `kuwo` | 酷我音乐 | `reserved` | 预留 | 酷我橙 |
-| `soda` | 汽水音乐 | `reserved` | 预留 | 汽水紫 |
+| `qq` | QQ 音乐 | `ready` + `adapter: true`（匿名 搜索/详情/歌词；播放需登录） | 匿名（`none`，暂不支持登录） | QQ 绿 |
+| `kugou` | 酷狗音乐 | `ready` + `adapter: true`（匿名 搜索） | 匿名（`none`） | 酷狗蓝 |
+| `kuwo` | 酷我音乐 | `ready` + `adapter: true`（匿名 搜索/标准码流试听） | 匿名（`none`） | 酷我橙 |
+| `soda` | 汽水音乐 | `reserved`（预留，`adapter: false`） | 预留 | 汽水紫 |
 
 - 主题：`跟随平台 / 统一配色 / 自定义主色与强调色`，持久化到 `studio-config.json` 的 `theme` 字段，渲染层用 `html[data-platform]` + CSS 变量驱动。
-- 预留平台只有独立会话位 / 内容空间 / 配色 / 接口说明，**不发起任何第三方请求**。
+- 第三方平台（R-028 起）：`electron/adapters/*` + `electron/platform-adapters.js`，**只发固定匿名请求（不带 Cookie / 不登录 / 不绕过付费）**；实际可用能力看 `platforms.js` 的 `capabilities`，探测记录见 `docs/NETWORK_PROBE.md`。汽水音乐仍为纯预留，不发请求。
 - 自有账号体系（`electron/account.js`、`account:*` 通道）为预留接口，`register/login` 返回 501，当前不联网。
 
 ### 1.3 功能页面（共 10 个标签页，`renderer/index.html` 的 `[data-tab]`）
@@ -80,8 +80,8 @@
 |---|---|---|
 | `distill` | 风格蒸馏（默认落地页） | 长期风格长歌单：蒸馏进度 / 里程碑 / 历史 5 份 / 存为网易云歌单 |
 | `daily` | 每日推荐 · 听歌蒸馏 | 每天 20 首、内置 `<audio>` 计时、总结与跳过原因反馈 |
-| `library` | 音乐库 | 本地曲库（含全部加密格式）+ 网易云在线搜索试听 + 同步歌词 |
-| `platforms` | 平台与外观 | 6 平台切换 / 登录 / 配色方案 / 预留账号体系说明 |
+| `library` | 音乐库 | 本地曲库（含全部加密格式）+ 在线搜索试听（当前平台为 QQ 音乐 / 酷狗 / 酷我 时走对应平台匿名接口）+ 同步歌词 |
+| `platforms` | 平台与外观 | 6 平台切换 / 登录 / 配色方案 / 已接入匿名能力说明（`查看已接入能力`）/ 预留账号体系说明 |
 | `refactor` | 解析与重构 | 歌单解析、语种×年代等 5 种分组、Markdown/CSV/JSON 报告、一键新建歌单 |
 | `classify` | 曲风标签筛选 | 歌曲百科曲风/标签/语种/BPM/年份/能量/氛围筛选与导出 |
 | `picker` | 歌单筛选器 | 手动勾选、按歌手屏蔽、一键新建歌单 |
@@ -89,13 +89,13 @@
 | `style` | 风格分组报告 | 全库合并去重按曲风生成 HTML/MD 核对报告（只读） |
 | `api` | 接口工具 | 本地接口服务状态、搜索、详情+百科+歌词、歌手热门、排行榜、候选篮 |
 
-> 底部全局迷你播放器（播放/暂停/上下首/进度/音量/音质/歌词）不属于标签页，跨页持续播放。
+> 底部全局迷你播放器（播放/暂停/上下首/进度/音量/音质/歌词）不属于标签页，跨页持续播放；R-026 起点击每日推荐卡片或迷你播放器主体会打开全屏「歌曲详情」覆盖层（`#detail-overlay`，黑胶封面 + 歌词/百科/相似推荐 + 底部完整播控栏）。
 
 ---
 
 ## 2. 版本演进
 
-> 时间均为 `CHANGELOG.md` / git 记录（UTC+8）。标注的测试数为该版本 CHANGELOG 记载的 Node 测试数（当前实测 **85**）。
+> 时间均为 `CHANGELOG.md` / git 记录（UTC+8）。标注的测试数为该版本 CHANGELOG 记载的 Node 测试数（v2.0.3 发布后本地增量为实测 **113**）。
 
 | 版本 | 日期 | 主题（一句话） | Node 测试 | 关键内容 |
 |---|---|---|---|---|
@@ -221,7 +221,9 @@ netease-playlist-studio/
 │  ├─ netease.js              网易云业务封装（读取经本地 API，写入走 weapi；搜索/详情/歌词/歌手/榜单/最近播放/相似/每日推荐/FM/播放链接）
 │  ├─ weapi.js                weapi 签名（AES/RSA）
 │  ├─ store.js                本地配置读写与规范化（cookie、platforms、theme、local、daily、recommend、distill）
-│  ├─ platforms.js            6 平台注册表 + 主题规范化
+│  ├─ platforms.js            6 平台注册表（含 adapter / capabilities）+ 主题规范化
+│  ├─ platform-adapters.js    第三方平台适配器注册、能力矩阵与 IPC（platform:adapterInfo / search / songDetail / songUrl / lyric）
+│  ├─ adapters/               http.js + qq.js / kugou.js / kuwo.js / soda.js（匿名公开接口，无 Cookie）
 │  ├─ lyrics.js               LRC 解析与翻译合并
 │  ├─ local-library.js        本地曲库扫描、ID3v2/v1/FLAC 解析、同名 .lrc、加密文件元数据提取
 │  ├─ audio-tags.js           解密后容器嗅探 + OGG/M4A/WAV/FLAC 标签/封面/时长
@@ -230,15 +232,15 @@ netease-playlist-studio/
 │  ├─ vendor/kgm-mask.bin     酷狗 KGM 掩码（4 MiB 静态数据）
 │  ├─ recommend.js            每日推荐 + 风格蒸馏纯函数（画像/打分/挑选/反馈/里程碑）
 │  ├─ sequence.js             能量/情绪/氛围估算纯函数
-│  ├─ updater.js              应用内自动更新控制器（状态机 + IPC + 模拟模式）
+│  ├─ updater.js              应用内自动更新控制器（状态机含 paused / 下载暂停与重下 / IPC / 模拟模式）
 │  ├─ account.js              自有账号体系预留描述
 │  ├─ python.js               解析并调用 studio-core（packaged → resources/core/studio-core.exe；dev → python/dist/studio-core.exe → STUDIO_PYTHON/python 源码）
 │  └─ util.js                 通用工具（Cookie 规范化、歌单来源解析、百科摘要解析等）
 ├─ renderer/                  原生 HTML/CSS/JS（app.js ≈155KB、index.html ≈47KB 含 CSP、styles.css ≈54KB）
 ├─ python/                    本地计算核心（studio_core.py / refactor.py / sequence.py / references/）
-├─ scripts/                   build-core.mjs（PyInstaller 打包）、make-icon.py（Pillow 生成图标）
-├─ tests/                     Node 9 个测试文件（85 项）+ Python 2 个测试文件（14 项）
-├─ docs/                      ARCHITECTURE.md、PRIVACY.md、screenshot-*.png、PROJECT_LOG.md（本文件）
+├─ scripts/                   build-core.mjs（PyInstaller 打包）、make-icon.py（Pillow 生成图标）、find-encrypted-samples.js（只读扫描真实加密样本，R-008）
+├─ tests/                     Node 12 个测试文件（113 项）+ Python 2 个测试文件（14 项）
+├─ docs/                      ARCHITECTURE.md、PRIVACY.md、NETWORK_PROBE.md（R-028 平台接口匿名探测记录）、screenshot-*.png、PROJECT_LOG.md（本文件）
 ├─ .github/workflows/         ci.yml（测试 + 语法检查）、release.yml（tag v* 发布）
 ├─ build/                     （未跟踪）图标源图、历史打包日志、冒烟夹具/结果/截图
 ├─ dist/                      （被忽略）electron-builder 产物；当前仅到 1.5.0
@@ -253,10 +255,12 @@ netease-playlist-studio/
 | 模块 | 导出 |
 |---|---|
 | `main.js` | 无（入口；内部函数 `serveEncryptedTrack`、`getEncryptedHeader`、`registerLocalMediaProtocol`、`createWindow`） |
-| `preload.js` | `window.studio.invoke(channel, payload)` / `window.studio.on(channel, cb)`（白名单见源文件 53 个 invoke 通道 + 10 个事件通道：`classify:progress, playlist:progress, sequence:progress, daily:progress, distill:progress, distill:done, distill:error, update:status, local:progress, task:log`） |
-| `ipc.js` | `registerIpc, runPool, chunk`（注册的通道：`app:info`、`update:*`、`platforms:list/platform:setActive/theme:get/theme:set`、`local:*`、`player:*`、`account:*`、`auth:*`、`playlists:list/playlist:get/create/delete`、`classify:fetch`、`daily:*`、`distill:*`、`refactor:run`、`style:run`、`sequence:run`、`api:*`、`export:text`、`shell:*`） |
+| `preload.js` | `window.studio.invoke(channel, payload)` / `window.studio.on(channel, cb)`（白名单见源文件 65 个 invoke 通道 + 10 个事件通道：`classify:progress, playlist:progress, sequence:progress, daily:progress, distill:progress, distill:done, distill:error, update:status, local:progress, task:log`） |
+| `ipc.js` | `registerIpc, runPool, chunk`（注册的通道：`app:info`、`update:*`（含 `update:pause / update:redownload`）、`platforms:list/platform:setActive/theme:get/theme:set` + 适配器 `platform:adapterInfo/search/songDetail/songUrl/lyric`、`local:*`、`player:*`（含 `player:detail/similar/wiki/like/comments`）、`account:*`、`auth:*`、`playlists:list/playlist:get/create/delete`、`classify:fetch`、`daily:*`、`distill:*`、`refactor:run`、`style:run`、`sequence:run`、`api:*`、`export:text`、`shell:*`） |
 | `store.js` | `Store` 类 + `normalizeRecommend, normalizeDistill, normalizePlatforms, normalizeLocal`；属性 `cookie/profile/platforms/theme/local/daily/recommend/distill`，方法 `setSession/clearSession/setPlatform/setPlatformSession/getPlatformSession/setTheme/setLocal/setDaily/setRecommend/setDistill/save` 等 |
-| `platforms.js` | `PLATFORMS, THEME_MODES, isPlatformId, normalizePlatformId, getPlatform, listPlatforms, normalizeCustomColors, normalizeTheme, resolveThemePlatform, isHexColor` |
+| `platforms.js` | `PLATFORMS, THEME_MODES, isPlatformId, normalizePlatformId, getPlatform, listPlatforms, normalizeCustomColors, normalizeTheme, resolveThemePlatform, isHexColor`（每平台含 `adapter / capabilities`） |
+| `platform-adapters.js` | `AdapterError, ADAPTER_DEFS, CAPABILITY_KEYS, createPlatformAdapters, platformCapabilities, registerPlatformAdapterIpc` |
+| `adapters/*.js` | `http.js`（可注入 fetch、超时、UA/Referer、JSON/JSONP 解析、错误归一化）；`qq.js / kugou.js / kuwo.js / soda.js`（`{ id, name, capabilities, search, songDetail, songUrl, lyric, playlist }`） |
 | `lyrics.js` | `parseLrc, buildLyricBundle` |
 | `local-library.js` | `AUDIO_EXTS, fileId, parseFileName, parseId3v2, parseId3v1, parseFlac, extractTags, extractDecryptedTags, listAudioFiles, lyricsPathFor, readLyrics, coverExtFor, scanFolders` |
 | `audio-tags.js` | `sniffFormat, sniffImageMime, parseFlacPicture, parseVorbisCommentBlock, parseOggTags, parseMp4Tags, parseWavInfo, flacDurationMs, wavDurationMs` |
@@ -267,10 +271,10 @@ netease-playlist-studio/
 | `kwm.js` | `MAGIC_HEADER, PRE_DEFINED_KEY, AUDIO_OFFSET, isKwmPath, trimKey, createMaskFromKey, sniffKwmFormat, decryptKwmChunk, readKwmHeader, createKwmStream, decodeKwmBuffer` |
 | `xm.js` | `MAGIC_HEADER, FILE_TYPE_MAP, AUDIO_OFFSET, isXmPath, parseXmHeader, decryptXmChunk, readXmHeader, createXmStream, decodeXmBuffer` |
 | `tm.js` | `TM_HEADER, HEADER_LENGTH, isTmPath, decryptTmChunk, readTmHeader, createTmStream, decodeTmBuffer` |
-| `netease.js` | `API_BASE(get)/setApiBase, NeteaseError, apiGet, weapiPost, account, userPlaylists, playlistDetail, wikiSummary, createPlaylist, addTracks, deletePlaylist, getCsrf, sleep, normalizeSong, searchSongs, songDetailSongs, songYearMap, lyric, searchArtists, artistHotSongs, toplist, recentSongs, similarSongs, recommendSongs, personalFm, songUrl, QUALITY_LEVELS, normalizeQuality` |
+| `netease.js` | `API_BASE(get)/setApiBase, NeteaseError, apiGet, weapiPost, account, userPlaylists, playlistDetail, wikiSummary, createPlaylist, addTracks, deletePlaylist, getCsrf, sleep, normalizeSong, searchSongs, songDetailSongs, songYearMap, lyric, searchArtists, artistHotSongs, toplist, recentSongs, similarSongs, recommendSongs, personalFm, songUrl, QUALITY_LEVELS, normalizeQuality`（R-026 新增：`normalizeDetailSong, likePermission, songRedCount, songLikeCheck, songLike, songComments`） |
 | `recommend.js` | `DAY_MS, REASON_OPTIONS, REASON_KEYS, REASON_LABELS, PLAY_STATUSES, DISTILL_DEFAULTS, DISTILL_THRESHOLD_OPTIONS, DISTILL_LENGTH_OPTIONS, localDateStr, classifyPlayStatus, mergePlayStatus, toFeatureTrack, buildTasteProfile, sourceScore, tasteScore, feedbackPenalty, scoreCandidate, selectDailyTracks, suggestFactors, summarizeSession, summarizeProfile, describeReasons, sanitizeReasons, mapLookup, hash01, normalizeDistillConfig, sessionPlayedCount, countValidSessions, distillState, buildDistillTitle` |
 | `sequence.js` | `GENRE_PROFILES, TAG_PROFILES, MOOD_LABELS, estimateFeatures, moodOf, yearFromPublishTime, buildSequenceTrack, clamp01, round2, uniqStrings` |
-| `updater.js` | `createUpdater, registerUpdaterIpc, createBaseState, normalizeReleaseNotes, friendlyUpdateError, sanitizeProgress` |
+| `updater.js` | `createUpdater, registerUpdaterIpc, createBaseState, normalizeReleaseNotes, friendlyUpdateError, sanitizeProgress`（R-027：updater 实例新增 `pause()` / `redownload()`，快照新增 `canPause / canRedownload / canResume`，IPC 新增 `update:pause` / `update:redownload`） |
 | `account.js` | `RESERVED_ENDPOINTS, RESERVED_SYNC_FIELDS, accountState, accountUnsupported` |
 | `api-server.js` | `startApiServer, DEFAULT_PORTS` |
 | `python.js` | `resolveCore, runCore` |
@@ -293,8 +297,11 @@ netease-playlist-studio/
 | `tests/util.test.js` | 6 | Cookie 规范化、歌单来源解析、百科解析、weapi 输出 |
 | `tests/sequence.test.js` | 5 | 能量/情绪/氛围估算、年份换算、衔接特征 |
 | `tests/recommend.test.js` | 20 | 播放分类、画像、正负反馈、打分、多样性、跳过原因、总结、有效会话、里程碑、配置校验、Store 持久化 |
-| `tests/updater.test.js` | 11 | 更新说明清洗、中文错误映射、进度清理、支持判定、状态流、并发去重、失败重试、模拟模式；v2.0.2 新增 2 项：`start()` 自动检查的 `startup` 标记与状态推送、周期 / 手动检查不标记 `startup`、冒烟 mock `not-available` 的启动自检流 |
-| `tests/platforms.test.js` | 15 | 平台元数据、主题规范化、LRC、ID3v2/v1/FLAC、本地扫描、Store 迁移/隔离/持久化、音质、账号预留 |
+| `tests/updater.test.js` | 16 | 更新说明清洗、中文错误映射、进度清理、支持判定、状态流、并发去重、失败重试、模拟模式；v2.0.2 新增 2 项 `startup` 标记；R-027 新增 5 项：下载中暂停（令牌取消 → `paused` 保留进度、取消错误不降级为 `error`）、`redownload()` 新令牌 / 进度归 0 / `downloaded` 拒绝、error + availableVersion 重下、mock `paused` 全流程 |
+| `tests/platforms.test.js` | 15 | 平台元数据与 `adapter / capabilities` 能力矩阵、主题规范化、LRC、ID3v2/v1/FLAC、本地扫描、Store 迁移/隔离/持久化、音质、账号预留 |
+| `tests/platform-adapters.test.js` | 13 | R-028：QQ / 酷狗 / 酷我 / 汽水适配器（假 fetch 夹具）搜索 / 详情 / 歌词 / 播放链接解析与中文降级、超时与网络错误归一化、请求头不含 Cookie、能力矩阵与 `platforms.js` 一致、IPC 转发与未知平台拒绝、preload 白名单与 `ipc.js` 接线断言 |
+| `tests/player-detail.test.js` | 7 | R-026：`normalizeDetailSong` 详情归一化（计数缺失 `null`、`liked` 三态、不带出 Cookie）、`likePermission` 只读降级、5 个 `player:*` 通道的 preload 白名单与主进程注册 |
+| `tests/find-samples.test.js` | 3 | R-008 配套：`scripts/find-encrypted-samples.js` 的扩展名 → 解码器族映射、只读扫描与统计（不复制 / 不改动样本）、参数解析 |
 | `tests/ncm.test.js` | 6 | NCM 夹具解密、流式/分段一致、扫描入库、Store 字段、损坏兜底 |
 | `tests/qmc.test.js` | 8 | QMC 静态/Map v2/RC4、分块/流式 Range、QTag/songId、非法文件 |
 | `tests/other-decoders.test.js` | 6 | KGM/KGMA/VPR、KWM、XM、TM 往返与分块一致、嗅探、错误 |
@@ -311,7 +318,7 @@ netease-playlist-studio/
 ```powershell
 cd D:\DSH-DB\netease-playlist-studio
 
-# Node：9 个文件，共 85 项（package.json 的 npm test 即此命令）
+# Node：12 个文件，共 113 项（package.json 的 npm test 即此命令）
 npm test
 
 # Python：14 项（test_python_core.py 3 + test_sequence.py 11）
@@ -319,7 +326,7 @@ npm test
 # 若 PATH 中 python 即 3.9+ 也可直接：python -m unittest discover -s tests -p "test_*.py"
 ```
 
-- 2027-01-01 实测：Node v22.23.2 → `# tests 85 / # pass 85 / # fail 0`（v2.0.2 新增 2 项后；v2.0.1 时为 83）；`E:\py\python.exe`（Python 3.13.16）→ `Ran 14 tests … OK`。
+- 2027-01-01 实测：Node v22.23.2 → `# tests 113 / # pass 113 / # fail 0`（R-026 / R-027 / R-028 新增 28 项后；v2.0.2 时为 85）；`E:\py\python.exe`（Python 3.13.16）→ `Ran 14 tests … OK`。
 - CI（`.github/workflows/ci.yml`）在 `push main` / PR 时于 `windows-latest` 跑同样两组测试，并 `node --check` 检查 `electron/main.js`、`ipc.js`、`netease.js`、`sequence.js`、`preload.js`、`renderer/app.js`。
 
 ### 5.2 环境变量（冒烟与测试专用）
@@ -332,7 +339,7 @@ npm test
 | `STUDIO_SMOKE_EVAL` | 在渲染层 `executeJavaScript` 执行一段 JS 并将返回值写入报告 `evalResult`（如 `build/smoke-220-eval.js`） | `electron/main.js` |
 | `STUDIO_SCREENSHOT` | 保存 PNG 截图路径；隐藏窗口时启用 `offscreen: true` 离屏渲染 + 8s 超时兜底 | `electron/main.js` |
 | `STUDIO_SMOKE_LOG` | 冒烟报告输出路径；默认 `<userData>/smoke-result.json` | `electron/main.js` |
-| `STUDIO_UPDATE_MOCK` | 仅当 `STUDIO_SMOKE` 同时存在时生效；`available / downloading / downloaded / not-available / error` 模拟更新状态流；`not-available` 也支持 v2.0.2 启动自检流（用于验证「已是最新版本」toast） | `electron/updater.js` |
+| `STUDIO_UPDATE_MOCK` | 仅当 `STUDIO_SMOKE` 同时存在时生效；`available / downloading / paused / downloaded / not-available / error` 模拟更新状态流；`not-available` 也支持 v2.0.2 启动自检流（用于验证「已是最新版本」toast）；`paused`（R-027）初始即 paused 42%，mock 下载支持 pause / redownload | `electron/updater.js` |
 | `STUDIO_UPDATE_URL` | 冒烟模式下临时覆盖更新源（仅本地测试） | `electron/updater.js` |
 | `STUDIO_PYTHON` | 开发模式回退用 Python 可执行文件（未打包且无 `python/dist/studio-core.exe` 时） | `electron/python.js` |
 | `PYTHON` | `scripts/build-core.mjs` 打包本地核心时使用的 Python 可执行文件 | `scripts/build-core.mjs` |
@@ -462,17 +469,18 @@ npx electron-builder --win nsis zip
 
 - 更新源：`electron-builder.yml` 的 generic 地址 `https://github.com/Alongti/netease-playlist-studio/releases/latest/download`（读取 `latest.yml` → 按 `sha512` 校验安装包；仅 HTTPS，`STUDIO_UPDATE_URL` 仅测试覆盖）。
 - 启用条件：仅 `app.isPackaged` 且非冒烟模式；开发模式 `reason='dev'`、冒烟无覆盖源 `reason='smoke'`、缺 `electron-updater` `reason='missing'`；免安装 zip 版与开发模式不启用自动更新。
-- 状态机：`idle → checking → available → downloading → downloaded → installing`，旁路 `not-available / error`；每次通过 `send('update:status', snapshot)` 推送，快照含 `canCheck / canDownload / canInstall`；v2.0.2 起快照新增 **`startup` 标记**（默认 `false`，仅启动自检触发的检查为 `true`）。
+- 状态机：`idle → checking → available → downloading → downloaded → installing`，旁路 `not-available / error / paused`（R-027 新增：下载被用户暂停，保留 `progress`）；每次通过 `send('update:status', snapshot)` 推送，快照含 `canCheck / canDownload / canInstall`，R-027 新增 `canPause / canRedownload / canResume`；v2.0.2 起快照新增 **`startup` 标记**（默认 `false`，仅启动自检触发的检查为 `true`）。
+- 暂停 / 重新下载（R-027）：`downloadUpdate(token)` 传入 `electron-updater` 的 `CancellationToken`；`pause()` 仅 `downloading` 可触发，`token.cancel()` 后进入 `paused`（取消可能让 Promise reject 或补发 `error` 事件，两种形态都识别为用户取消 → 不进 `error`、不弹错误提示、进度保留）；`redownload()` 在 `downloading / paused / error(有 availableVersion)` 可触发（`downloaded / installing` 拒绝）：先取消旧令牌、丢弃旧 Promise，新令牌重开连接、进度归 0（**不可断点续传**，「继续下载」等同重新下载）；旧下载 `finally` 仅清理自己的 Promise，不会清掉新下载状态。
 - 参数：`autoDownload = false`（用户点「下载更新」才下载）、`autoInstallOnAppQuit = true`（不立即重启则退出时安装）、`allowPrerelease = false`。
 - 检查节奏：主窗口创建后 `updater.start({ delayMs: 4000 })` →
   - 启动自检（v2.0.2）：4 秒后首次自动检查调用 `check({ manual: false, startup: true })`，状态携带 `startup: true`；若启动时状态为 `idle` 或 `not-available` 且已到周期则触发；
   - 周期检查：之后每 6 小时一次，保持 `startup: false`；
   - 手动检查：侧栏底部版本号（v2.0.2）触发，`manual: true`、`startup: false`，提示行为不变。
 - 启动自检提示（v2.0.2，`renderer/app.js` `handleUpdateTransition`）：启动自检完成（`st.startup` 且 `checking → not-available`）时 toast「已是最新版本 vX.Y.Z」；发现新版本沿用顶栏更新胶囊并 toast「发现新版本 vX，点击右上角即可更新」；启动自检失败 toast 中文错误。
-- 进度与安装：`sanitizeProgress` 清理进度并推送百分比 / 已下载 / 总大小 / 速度；完成后用户点「立即重启并安装」→ `quitAndInstall(true, true)`；错误经 `friendlyUpdateError` 转中文提示（404 未发布 / 网络 / 校验失败等），下载失败可重试且不会重复下载。
+- 进度与安装：`sanitizeProgress` 清理进度并推送百分比 / 已下载 / 总大小 / 速度；完成后用户点「立即重启并安装」→ `quitAndInstall(true, true)`；错误经 `friendlyUpdateError` 转中文提示（404 未发布 / 网络 / 校验失败等），下载失败可重试且不会重复下载。下载弹窗在 downloading 时显示「暂停下载」+「重新下载」，paused 时显示「已暂停 42%」+「重新下载」+ 提示「已暂停 · 重新下载将从头开始（网络较慢时可先开启代理再重试）」；顶栏胶囊显示「正在下载更新 42%」/「已暂停 42%」。
 - 更新说明：`normalizeReleaseNotes` 清洗 HTML 并截断到 1200 字。
-- 冒烟模拟：`STUDIO_SMOKE=1` + `STUDIO_UPDATE_MOCK=available|downloading|downloaded|not-available|error`（无需真实安装包；`not-available` 同样走启动自检状态流，可验证「已是最新版本 vX.Y.Z」toast）；`STUDIO_UPDATE_URL=<本地地址>` 在冒烟模式下真实验证检查/下载流程。
-- IPC：`update:state / update:check / update:download / update:install`，事件 `update:status`。
+- 冒烟模拟：`STUDIO_SMOKE=1` + `STUDIO_UPDATE_MOCK=available|downloading|paused|downloaded|not-available|error`（无需真实安装包；`not-available` 同样走启动自检状态流，可验证「已是最新版本 vX.Y.Z」toast；`paused` 为 R-027 新增，初始即 paused、进度 42%；mock 下载也支持 pause / redownload）；`STUDIO_UPDATE_URL=<本地地址>` 在冒烟模式下真实验证检查/下载流程。
+- IPC：`update:state / update:check / update:download / update:install` + R-027 新增 `update:pause / update:redownload`，事件 `update:status`。
 - Windows 侧：`dist/latest.yml` 由 electron-builder 在打包时生成（结构：`version / files[].url, sha512, size / path / sha512 / releaseDate`，见现有 1.5.0 样本）。
 
 ### 7.4 发布操作清单（须先获得用户明确同意）
@@ -514,25 +522,31 @@ npx electron-builder --win nsis zip
 3. **KWM**：不含 raw AAC 兼容分支；仅识别 `yeelion-kuwo-tme` 头。
 4. **XM**：`FileTypeMap` 仅 WAV / FLAC / MP3 / A4M。
 5. **TM**：仅 `.tm0/.tm2/.tm3/.tm6`，按固定 8 字节 `ftyp` 头替换得到 M4A。
-6. **真实版权样本未端到端验证**：全部解码器正确性由自造加密夹具 + 单元测试 + 隐藏窗口冒烟（KWM 真实 WAV 流播）覆盖，尚未用各平台真实付费下载文件做端到端播放验证（CHANGELOG 已注明）。验证真实样本时请只在本机进行，不要提交到仓库。
-7. **预留平台**：QQ 音乐 / 酷狗 / 酷我 / 汽水仅有会话位、配色与预留接口说明，未实现登录 / 搜索 / 播放链接 / 歌词适配器，点击不会联网。
-8. **自有账号体系**：`account:status/register/login/logout/sync` 仅预留描述，`register/login` 返回 501，当前不联网。
-9. **自动更新**：仅安装版（`isPackaged`）启用；开发模式、打包冒烟模式、免安装 zip 不启用；依赖 Release 中的 `latest.yml` 与 `blockmap`。
-10. **平台**：仅 Windows x64；无移动端。
-11. **逆向接口依赖**：网易云读取走 `NeteaseCloudMusicApi@4.34.1`，写入走 weapi；`/song/url/v1` 在部分网络环境会返回 `-460` 风控，已降级到 `/song/url` 优先（可用性随官方调整可能失效）。
+6. **真实版权样本未端到端验证**（R-008，2027-01-01 复核仍缺样本）：全部解码器正确性由自造加密夹具 + 单元测试 + 隐藏窗口冒烟（KWM 真实 WAV 流播）覆盖；2027-01-01 用只读扫描（`scripts/find-encrypted-samples.js` + PowerShell 全盘定向扫描）确认本机 `build/`、用户 Music / Downloads / Desktop / Documents、`D:\QQMusic`、`D:\Netease`、`D:\迅雷下载`、`D:\BaiduNetdiskDownload` 等目录只有自造夹具（`build/smoke-210-music`、`build/smoke-220-music`），**没有任何真实付费下载文件**，因此 R-008 仍保持待办。
+7. **第三方平台（R-028 起部分接入）**：QQ 音乐 = 匿名搜索 / 歌曲详情 / 歌词可用，播放链接需登录或会员（`u.y.qq.com/musicu.fcg` 匿名 `purl` 为空 → 401 中文降级）；酷狗 = 仅匿名搜索可用（`wwwapi.kugou.com/yy/getdata` 匿名 err_code 30020 / play_url 空 → 403；歌词正文下载端点匿名不可用 → 502）；酷我 = 匿名搜索 + 标准码流试听可用（`antiserver.kuwo.cn/anti.s`），歌词接口需 csrf / Cookie 受限 → 502；汽水音乐 = 无可用匿名接口（抖音系需 X-Bogus / a_bogus / msToken 签名与登录，403 ArgusSecurityPlugin 风控），保持 `reserved`。适配器**不携带 Cookie、不做登录、不绕过付费 / DRM**；详情页对适配器平台只给降级占位，红心 / 评论等仅网易云可用。详见 `docs/NETWORK_PROBE.md`。
+8. **歌曲详情页（R-026）限制**：红心写操作（weapi `/radio/like`）只实现了链路、**未在真实登录态实测**（当前环境匿名无 Cookie），失败会 toast 并回滚；`/simi/song` 匿名返回空（需登录），界面显示「暂无相似推荐」；`shareCount` 无可用接口固定为 `null` 显示「—」；`/song/detail` 本身不含红心 / 评论数，分别取自 `/song/red/count` 与 `/comment/music` 的 `total`；本地曲目无红心 / 评论数据（不伪造）。
+9. **自有账号体系**：`account:status/register/login/logout/sync` 仅预留描述，`register/login` 返回 501，当前不联网。
+10. **自动更新**：仅安装版（`isPackaged`）启用；开发模式、打包冒烟模式、免安装 zip 不启用；依赖 Release 中的 `latest.yml` 与 `blockmap`；取消下载后**不能断点续传**（重新下载 = 新连接从头下载）。
+11. **平台**：仅 Windows x64；无移动端。
+12. **逆向接口依赖**：网易云读取走 `NeteaseCloudMusicApi@4.34.1`，写入走 weapi；`/song/url/v1` 在部分网络环境会返回 `-460` 风控，已降级到 `/song/url` 优先（可用性随官方调整可能失效）；第三方平台匿名接口随时可能被官方风控 / 改签名，届时适配器会返回中文降级错误。
 
 ### 9.2 待办 / 可改进项
 
 - [ ] **（发布前必做）** 为 v2.0.x 重新执行本地或 CI 打包，替换 `dist/` 中仍为 1.5.0 的旧产物与 `latest.yml`；不要直接复用旧 `studio-core.exe`（`python/dist` 7.6 MB 与安装目录 9.27 MB 版本不一致，重新 `build:core`）。
-- [ ] **文档同步**：`docs/ARCHITECTURE.md` §4.1 仍保留 v2.1.0 的旧描述「`main.js` 的协议处理器里走 `serveNcmTrack`」，实际 v2.0.1 已改为通用 `serveEncryptedTrack`（§4.2 已说明），后续顺手清理该旧称。
+- [x] **文档同步**（R-011，2027-01-01 已由主代理修正）：`docs/ARCHITECTURE.md` §4.1 的旧称 `serveNcmTrack` 已更正为 `serveEncryptedTrack`（实际 v2.0.1 起即为通用解密协议处理器）。
 - [ ] **版本号遗留**：仓库保留旧 tag `v2.1.0`（指向 `ad8fd6c`，内容落后于 `v2.0.1`）；已按用户新规从 **v2.0.2** 起顺序递增（v2.0.2 → v2.0.3…），发布前核对 `git describe` 与 `package.json`，避免误用旧 tag。
-- [ ] **v2.0.2 发布待定（须经用户明确同意）**：`24c3a31`（v2.0.2）仅本地提交并 push `main`，**尚未打 tag、未打包发布**；如需上线须按 §7.4 走 tag `v2.0.2` 触发 Release，并先重打包 `studio-core.exe`。旧 tag 之前遗留的「隐藏账号卡片」与「启动自检 / README 改版」均已包含在 `24c3a31` 中，尚未进入任何 GitHub Release 安装包。
-- [ ] **真实样本端到端验证**（仅本机手动、结果记录到本日志即可，样本不入库）：QMC（含 Map v2 / RC4 / QTag）、KGM/KGMA/VPR、KWM、XM、TM 各测 1-2 个真实文件，确认 `local:scan` 元数据、`player:url` 文案与 `<audio>` 时长/拖动。
+- [ ] **v2.0.3 之后增量未发版（须经用户明确同意）**：`d0420f0` 为已发布的 v2.0.3；其后本地提交 `3af2dc0`（R-027）/ `82e8a3a`（R-026）/ `9269755`（R-028）+ 本次文档提交**未 push、未升版本号、未打 tag、未发布**。要上线须先升版本号（如 v2.0.4）再按 §7.4 打包发布。
+- [ ] **真实样本端到端验证**（R-008，仍待真实样本）：2027-01-01 核查结果 —— 本机无任何真实付费下载的加密音频样本（详见 §9.1 第 6 条），因此保持待办。**复测步骤**（仅本机、样本不入库）：
+  1. 把少量真实样本放到任意目录（如 `D:\samples`），先只读确认：`node scripts/find-encrypted-samples.js D:\samples`（只列文件名 / 扩展名 / 大小，不复制不上传）；
+  2. 隐藏窗口冒烟：`STUDIO_SMOKE=1`、`STUDIO_USER_DATA=build\smoke-xxx-userdata`（隔离）、`STUDIO_UPDATE_MOCK=not-available`，用 `STUDIO_SMOKE_EVAL` 依次调用 `local:scan`（传样本目录，断言返回的 `encrypted / format / title / durationMs`）、`player:url`（断言 `qualityLabel` 形如 `KWM 解码 · FLAC`、`decoded: true`）、加载 `<audio>` 并设置 `currentTime` 验证 `loadedmetadata` / `seeked` 事件（可用 `build/smoke-220-eval.js` 的写法参考）；`errors` 必须为 0；
+  3. 每族（ncm / qmc / kgm / kwm / xm / tm）各 1–2 个文件即可，结果记回本文件 §11，不提交样本文件。
+- [ ] **红心写操作登录态回归（R-026）**：weapi `/radio/like` 链路已实现并带失败回滚，但当前环境匿名无 Cookie 未实测；用户扫码登录后请在详情页点一次红心确认状态与数量刷新（如接口已变需按新版 NeteaseCloudMusicApi 调整）。
+- [ ] **第三方平台能力增强（R-028 后续）**：QQ 播放链接（需登录）、酷狗播放 / 歌词（需登录或签名）、酷我歌词（需 csrf / Cookie）与汽水音乐（需 X-Bogus / a_bogus 签名与登录）当前均不做绕过；若官方开放公开接口或用户提供合规方案再评估。
 - [ ] **QMC 增强（可选，视需求）**：双层 `EncV2` EKey 与 `STag` 尾部支持（STag 需联网取密钥，与当前「解码器不联网」安全承诺冲突，若要实现须先与用户确认并更新 `SECURITY.md` / `PRIVACY.md`）。
 - [ ] **依赖可复现性**：`package-lock.json` 被忽略、`electron-updater` 为 `^` 范围；如出现构建漂移可考虑锁定或重新纳入 lock 文件（需用户同意）。
 - [ ] **冒烟夹具与脚本收编**：`build/` 中 `make-smoke-220-fixtures.js`、`smoke-220-eval.js` 等目前未跟踪；若希望长期复用可移入 `scripts/` 或 `tests/` 并纳入版本管理（需用户同意）。
 - [ ] **工作区清理**：确认 `NeteasePlaylistStudio/`（本机安装目录）不属于仓库；发布前避免误提交。
-- [ ] 其余未发现阻塞问题；当前 v2.0.2 全部 **85 + 14** 项测试通过。
+- [ ] 其余未发现阻塞问题；当前 Node **113** + Python **14** 项测试全部通过（2027-01-01 实测）。
 
 ---
 
@@ -616,7 +630,19 @@ npx electron-builder --win nsis zip
 - **文档同步**：`CHANGELOG.md`（新增 [2.0.2]）、`README.md`、`docs/ARCHITECTURE.md`（§4.4 第 3 点「启动自检与周期检查」）；`docs/PROJECT_LOG.md`（本文件：文档头、§0、§2、§2.1、§4、§5、§6、§7.3、§8、§9.2、§10.4、附录同步）。
 - **验证**：`npm test` **85/85** 通过（2027-01-01 实测，`# tests 85 / # pass 85 / # fail 0`）；Python 测试 14/14 通过；隐藏窗口冒烟（`STUDIO_SMOKE=1` + `STUDIO_UPDATE_MOCK=not-available` + 隔离 `STUDIO_USER_DATA`）`errors=0`、版本 2.0.2、检出「已是最新版本 v2.0.2」。
 - **提交与发布状态**：`24c3a31` 仅本地提交并 push `main`（`origin/main` 已同步）；**无 tag、未打包、未发布**。`NeteasePlaylistStudio-Setup-2.0.2.exe` / `NeteasePlaylistStudio-2.0.2-win-x64.zip` 尚未生成；如需发布须经用户明确同意后按 §7.4 打 tag `v2.0.2` 触发 `release.yml`（先重新 `build:core`）。
-- **记录更正（R-017）**：上一节「隐藏账号卡片」条目的 commit 原误写为 `ef0a2d5`，实际为 **`e3b04fa`**（`ui: 暂时隐藏账号与同步预留卡片；docs: 新增持久化项目日志 PROJECT_LOG`），已更正标题与文首 HEAD 说明。
+- **记录更正（R-017）**：上一节「隐藏账号卡片」条目的 commit 原误写为 `ef0a2d5`，实际为 **`e3b04fa`**（`ui: 暂时隐藏账号与同步预留卡片；docs: 新增持久化项目日志 PROJECT_LOG`），已更正标题与文首 HEAD 说明。R-017 涉及的内容已在本条与上一节更正完毕，无其他遗留。
+
+### 2027-01-01 · v2.0.3 发布后本地增量：R-027 更新暂停/重下 + R-026 歌曲详情播放器 + R-028 平台匿名适配器 + R-008 样本核查（**未 push、未升版本号、未发版**）
+
+- **提交**：`3af2dc0` update: 下载新版本支持暂停与重新下载（R-027） → `82e8a3a` player: 点击当前播放条进入歌曲详情 / 完整播放器页面（R-026） → `9269755` platform: 接入 QQ 音乐 / 酷狗 / 酷我 匿名适配器与可选平台搜索试听（R-028） → 本次 docs 提交（CHANGELOG / README / ARCHITECTURE / PRIVACY / SECURITY / PROJECT_LOG / package.json 测试清单 / scripts/find-encrypted-samples.js + tests/find-samples.test.js）。版本号保持 **2.0.3**。
+- **R-027 更新暂停与重新下载**：`electron/updater.js` 新增 `paused` 状态、`CancellationToken` 取消、`pause()` / `redownload()`、并发保护、快照 `canPause / canRedownload / canResume`，IPC `update:pause` / `update:redownload`（`preload.js` 白名单已加），冒烟 mock `STUDIO_UPDATE_MOCK=paused`；`renderer/app.js` 下载弹窗与顶栏胶囊新增「暂停下载」「重新下载」按钮与「已暂停 42%」文案，`styles.css` 增 `.update-actions` / `.update-pill.paused`。`tests/updater.test.js` 11 → 16 项。限制：不可断点续传，「继续下载」等同重新下载。
+- **R-026 歌曲详情 / 完整播放器页面**：`renderer/index.html` 新增 `#detail-overlay`，`styles.css` 全套深色详情样式（黑胶旋转 + `prefers-reduced-motion` 关闭，配色走主题变量），`app.js` 双引擎（`#lib-audio` 曲库试听 / `#daily-audio` 每日推荐）适配、点击卡片或迷你播放器主体打开（排除控件）、ESC / ✕ 关闭、歌词 / 百科 / 相似推荐三标签页、底部红心 / 评论数 / 上一首 / 播放暂停 / 下一首 / 队列 / 音质 / 加入歌单 / 歌词 / 音量 / 更多菜单。主进程：`electron/netease.js` 新增 `normalizeDetailSong / likePermission / songRedCount / songLikeCheck / songLike / songComments`；`ipc.js` 新增 `player:detail`（`/song/detail` + `/song/red/count` + `/comment/music`，已登录才 `/song/like/check`）、`player:similar`、`player:wiki`（复用 `wikiCache`）、`player:like`（weapi `/radio/like`，未登录 / 非网易云只读降级）、`player:comments`；`preload.js` 白名单同步；`tests/player-detail.test.js` 7 项。限制：红心写未在登录态实测、`/simi/song` 匿名返回空、`shareCount` 无接口为 `null`。
+- **R-028 平台适配器**：新增 `electron/adapters/{http,qq,kugou,kuwo,soda}.js`、`electron/platform-adapters.js`、`tests/platform-adapters.test.js`（13 项）、`docs/NETWORK_PROBE.md`（2027-01-01 匿名探测记录，无凭据）；`platforms.js` 六平台补 `adapter / capabilities`（qq/kugou/kuwo 为 `ready + adapter:true`，soda 保持 `reserved`）；`ipc.js` 注册 `platform:adapterInfo / search / songDetail / songUrl / lyric` 并让 `player:url` / `player:lyric` 对适配器平台转发；`preload.js` 白名单同步；`renderer`：平台卡片「已接入 · 匿名能力」徽章 + 「查看已接入能力」弹窗（`showAdapterPlatformModal`），当前平台为 qq/kugou/kuwo 时音乐库在线搜索改走 `platform:search`（结果行带来源标签、`trackToQueueItem` 保留平台、音质下拉显示对应平台标准音质并禁用）。能力：QQ 搜索 / 详情 / 歌词；酷狗 搜索；酷我 搜索 / 标准码流试听；汽水无可用匿名接口（保留预留）。不携带 Cookie、不登录、不绕过付费 / DRM。
+- **R-008 真实样本核查（保持待办）**：只读扫描 `build/`、用户 Music / Downloads / Desktop / Documents、`D:\QQMusic`、`D:\Netease`、`D:\迅雷下载`、`D:\BaiduNetdiskDownload` 等目录，仅发现自造夹具（`build/smoke-210-music`、`build/smoke-220-music`），无真实付费下载文件 → R-008 保持待办；新增 `scripts/find-encrypted-samples.js` 只读扫描工具（+ `tests/find-samples.test.js` 3 项）与 §9.2 复测步骤。
+- **R-011 / R-017**：`docs/ARCHITECTURE.md` 的 `serveNcmTrack` 已改为 `serveEncryptedTrack`（R-011，主代理修正）；`docs/PROJECT_LOG.md` 隐藏卡片条目 commit 已更正为 `e3b04fa`（R-017，主代理修正）。
+- **验证**：`npm test` **113/113** 通过（12 文件：util 6 / sequence 5 / recommend 20 / updater 16 / platforms 15 / platform-adapters 13 / ncm 6 / qmc 8 / other-decoders 6 / decoders 8 / player-detail 7 / find-samples 3）；Python `unittest` 14/14 通过；隐藏窗口冒烟 `STUDIO_SMOKE=1` + `STUDIO_USER_DATA=build\smoke-240-userdata` + `STUDIO_UPDATE_MOCK=paused` + `STUDIO_SMOKE_TAB=platforms`：exit 0、`errors=[]`、顶栏胶囊「已暂停 42%」（class `update-pill paused`）、6 张平台卡片正确（QQ / 酷狗 / 酷我 显示「已接入 · 匿名能力」，汽水「接口预留」）、`platform:adapterInfo` 返回 4 个适配器、实时匿名 `platform:search` 酷我返回结果、QQ 返回 600 条结果、`#detail-overlay` 存在且默认隐藏；截图 `build/smoke-240.png`、报告 `build/smoke-240.json`（均未跟踪、不提交）。R-026 另有隐藏窗口冒烟截图 `build/smoke-230-detail.png`、`errors=[]`。
+- **已知限制 / 后续**：见 §9.1 第 6–12 条与 §9.2 新增待办。
+- **发布状态**：**未 push、未打 tag、未触发 Release、未升版本号**；`docs/REQUIREMENTS_BACKLOG.md` 由零碎需求记录员维护（R-008 / R-011 / R-017 / R-026 / R-027 / R-028 的状态更新由记录员完成，本次未改台账）。
 
 ---
 

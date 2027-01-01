@@ -40,7 +40,7 @@
         </nav>
         <div class="sidebar-foot">
           <div class="foot-note">所有数据只在本机处理</div>
-          <button class="foot-ver" id="app-version" type="button" title="点击检查更新">v2.0.3</button>
+          <button class="foot-ver" id="app-version" type="button" title="点击检查更新">v2.0.4</button>
         </div>
       </aside>
 
@@ -325,7 +325,7 @@
             <div class="hero platform-hero">
               <div class="hero-kicker">PLATFORMS &amp; THEME · 平台与外观</div>
               <h1>选择你的音乐平台，每个平台独立空间与配色</h1>
-              <p>点选平台切换当前工作区：账号与内容互不影响，界面配色也会跟着平台变化。QQ 音乐 / 酷狗 / 酷我 / 汽水已预留登录与内容接口，接入适配器后即可启用；也可以在这里统一或自定义整套配色。</p>
+              <p>点选平台切换当前工作区：账号与内容互不影响，界面配色也会跟着平台变化。QQ 音乐已接入匿名搜索 / 歌曲详情 / 歌词，酷狗已接入匿名搜索，酷我已接入匿名搜索 / 标准码流试听（播放链接与歌词受限的会给出中文提示）；汽水音乐暂仅预留；也可以在这里统一或自定义整套配色。</p>
             </div>
             <div class="platform-grid" id="platform-grid"></div>
             <div class="card theme-card">
@@ -790,6 +790,69 @@
           </div>
           <button class="btn btn-sm pb-btn" id="pb-lyric-toggle" type="button" title="跳到歌词">词</button>
           <audio id="lib-audio" preload="metadata"></audio>
+        </div>
+      </div>
+    </div>
+
+    <!-- 歌曲详情 / 完整播放器覆盖层 -->
+    <div class="detail-overlay hidden" id="detail-overlay" role="dialog" aria-modal="true">
+      <div class="detail-head">
+        <div class="detail-head-title">歌曲详情</div>
+        <button class="detail-close" id="dv-close" type="button" aria-label="收起">✕</button>
+      </div>
+      <div class="detail-body">
+        <div class="detail-vinyl-wrap">
+          <div class="detail-vinyl" id="dv-vinyl"><span class="dv-axis"></span></div>
+        </div>
+        <div class="detail-info">
+          <div class="detail-title" id="dv-title">—</div>
+          <div class="detail-meta" id="dv-meta">—</div>
+          <div class="detail-tags">
+            <span class="detail-src" id="dv-src">网易云音乐</span>
+            <span class="detail-year" id="dv-year"></span>
+          </div>
+          <div class="detail-tabs">
+            <button class="detail-tab active" data-dv-tab="lyric" type="button">歌词</button>
+            <button class="detail-tab" data-dv-tab="wiki" type="button">百科</button>
+            <button class="detail-tab" data-dv-tab="similar" type="button">相似推荐</button>
+          </div>
+          <div class="detail-panel" data-dv-panel="lyric">
+            <div class="detail-lyric" id="dv-lyric"><p class="api-empty">暂无歌词</p></div>
+          </div>
+          <div class="detail-panel hidden" data-dv-panel="wiki">
+            <div class="detail-wiki" id="dv-wiki"><p class="api-empty">暂无百科信息</p></div>
+          </div>
+          <div class="detail-panel hidden" data-dv-panel="similar">
+            <div class="detail-similar" id="dv-similar"><p class="api-empty">暂无相似推荐</p></div>
+          </div>
+        </div>
+      </div>
+      <div class="detail-foot">
+        <div class="detail-progress-wrap">
+          <span class="dv-time" id="dv-cur">0:00</span>
+          <div class="detail-progress" id="dv-progress" title="点击跳转"><div class="detail-bar" id="dv-bar"></div></div>
+          <span class="dv-time" id="dv-dur">0:00</span>
+        </div>
+        <div class="detail-controls">
+          <button class="dv-ctrl" id="dv-like" type="button" title="喜欢"><span class="dv-heart">♡</span><span class="dv-count" id="dv-like-count"></span></button>
+          <button class="dv-ctrl" id="dv-comment" type="button" title="评论"><span class="dv-ico">💬</span><span class="dv-count" id="dv-comment-count"></span></button>
+          <button class="dv-ctrl" id="dv-prev" type="button" title="上一首">⏮</button>
+          <button class="dv-ctrl dv-play" id="dv-toggle" type="button" title="播放 / 暂停">▶</button>
+          <button class="dv-ctrl" id="dv-next" type="button" title="下一首">⏭</button>
+          <button class="dv-ctrl" id="dv-queue" type="button" title="播放列表">☰</button>
+          <select id="dv-quality" class="mini-select" title="音质"></select>
+          <button class="dv-ctrl" id="dv-add" type="button" title="加入歌单">＋</button>
+          <button class="dv-ctrl" id="dv-lyric-btn" type="button" title="歌词">词</button>
+          <div class="dv-volume"><span aria-hidden="true">🔊</span><input type="range" id="dv-volume" min="0" max="100" value="100" title="音量"></div>
+          <div class="dv-more-wrap">
+            <button class="dv-ctrl" id="dv-more" type="button" title="更多">⋯</button>
+            <div class="detail-more-menu hidden" id="dv-more-menu">
+              <button data-dv-action="copy-name" type="button">复制歌名 - 歌手</button>
+              <button data-dv-action="copy-id" type="button">复制歌曲 ID</button>
+              <button data-dv-action="open-web" type="button" hidden>打开网易云网页</button>
+              <button data-dv-action="show-file" type="button" hidden>定位本地文件</button>
+            </div>
+          </div>
         </div>
       </div>
     </div>

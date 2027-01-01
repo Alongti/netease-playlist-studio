@@ -28,6 +28,7 @@
 
 - `https://music.163.com`（读取歌单、歌曲百科、最近播放、相似歌曲、每日推荐、私人 FM、歌手热门；weapi 写入）
 - `http://127.0.0.1:<动态端口>`（应用自己启动的本地接口服务）
+- 第三方平台匿名适配器（仅在你使用「音乐库」页在线搜索 / 试听，或把 QQ 音乐 / 酷狗 / 酷我设为当前平台后才会发起，`electron/adapters/*`）：`https://shc.y.qq.com`、`https://c.y.qq.com`（QQ 音乐匿名搜索 / 歌曲详情 / 歌词）、`https://songsearch.kugou.com`（酷狗匿名搜索）、`http://search.kuwo.cn`、`http://antiserver.kuwo.cn`（酷我匿名搜索 / 试听链接）。请求只带固定 UA / Referer，不附带任何 Cookie、账号或本机听歌数据；需要登录或会员的播放链接（QQ 音乐、酷狗）与汽水音乐直接给出中文降级提示、不绕过付费限制。酷我返回的试听音频地址由页面内 `<audio>` 直接加载（不附带 Cookie）。
 - 网易云音频 CDN（`*.music.126.net`，如 `m701.music.126.net`）：仅在「每日推荐」「音乐库」页使用内置播放器试听时，由页面内的 `<audio>` 直接加载歌曲音频流；不附带 Cookie，也不用于接口调用。「风格蒸馏」长歌单只展示歌曲信息，不加载音频。
 - `studio-local://track/<id>` 与 `studio-local://cover/<id>`：只属于应用内部的本地媒体协议，由主进程按曲库索引返回你选择的本地音频文件与缓存封面（网易云 `.ncm`、QQ 音乐 QMC、酷狗 KGM、酷我 KWM、虾米 XM、QQ TM 等加密文件在内存中实时解码后返回，扫描时也只在内存中解密文件头以读取标签与封面），不产生任何网络请求。
 - `https://github.com/Alongti/netease-playlist-studio/releases/latest/download/`（GitHub Releases）：仅安装版检查、下载应用更新时访问，读取 `latest.yml` 更新清单与新版本安装包；请求由 electron-updater 发出，不附带网易云 Cookie、登录信息或本机听歌数据。开发模式、打包冒烟模式与未点击检查时不会发起。

@@ -2,6 +2,26 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [2.0.4] - 2027-01-02
+
+### 新增
+
+- **歌曲详情 / 完整播放器页面**（R-026）：点击每日推荐卡片或底部迷你播放器主体打开深色覆盖层——左侧黑胶旋转封面，右侧歌名 / 专辑 / 歌手 / 来源 / 年份与「歌词 / 百科 / 相似推荐」三标签页，底部红心（喜欢状态 + 数量）、评论数、上一首 / 播放暂停 / 下一首、播放队列、音质、加入歌单、歌词、音量与更多菜单；同时服务每日推荐与曲库试听两个播放引擎。
+  - 新增 IPC：`player:detail`（歌曲详情 + 红心数 `/song/red/count` + 评论数 `/comment/music`，已登录才查 `/song/like/check`）、`player:similar`、`player:wiki`（复用百科缓存）、`player:like`（已登录走 weapi 红心，未登录 / 本地 / 未接入平台只读降级）、`player:comments`；计数缺失返回 `null` 显示「—」，不伪造数据。
+  - 平台适配：本地音乐走本地信息与 `.lrc`，QQ / 酷狗 / 酷我 / 汽水给出中文降级占位。
+- **更新包下载支持「暂停下载」与「重新下载」**（R-027）：`electron/updater.js` 新增 `paused` 状态、`CancellationToken` 取消与 `pause()` / `redownload()` 方法，新增 IPC `update:pause` / `update:redownload`；重新下载会丢弃旧连接、进度从 0 重新建立连接（适合中途开 VPN 后提速）；下载弹窗与顶栏胶囊新增「暂停下载」「重新下载」按钮与「已暂停 42%」显示；冒烟模拟新增 `STUDIO_UPDATE_MOCK=paused`。限制：取消后不可断点续传，「继续下载」等同重新下载。
+- **QQ 音乐 / 酷狗 / 酷我接入匿名公开接口适配器**（R-028，汽水音乐暂保留预留）：新增 `electron/adapters/*`、`electron/platform-adapters.js` 与 IPC `platform:adapterInfo` / `platform:search` / `platform:songDetail` / `platform:songUrl` / `platform:lyric`；`player:url` / `player:lyric` 对适配器平台转发。
+  - 能力（2027-01-01 实测，详见 `docs/NETWORK_PROBE.md`）：QQ 音乐 = 搜索 / 歌曲详情 / 歌词（播放链接需登录，降级提示）；酷狗 = 搜索（播放与歌词下载需登录 / 签名，降级提示）；酷我 = 搜索 / 标准码流试听（歌词接口受限，降级提示）；汽水音乐 = 无可用匿名接口（需签名与登录，保留 `reserved`）。
+  - 「平台与外观」页显示各平台「已接入 · 匿名能力」徽章与能力说明；把 QQ 音乐 / 酷狗 / 酷我设为当前平台后，音乐库在线搜索改用该平台匿名接口。
+- **真实样本只读扫描工具**（R-008 配套）：`scripts/find-encrypted-samples.js` 只读列出本机 `.ncm / .qmc* / .mflac* / .mgg* / .kgm* / .kwm / .xm / .tm*` 文件（不复制、不上传）。
+
+### 变更
+
+- `tests/` 新增 `player-detail.test.js`、`platform-adapters.test.js`、`find-samples.test.js`，Node 测试 85 → 113 项；Python 测试保持 14 项。
+- `docs/PRIVACY.md`、`SECURITY.md` 补充第三方平台匿名适配器的请求域名与数据边界说明。
+- `docs/ARCHITECTURE.md` 更正旧称 `serveNcmTrack` → `serveEncryptedTrack`，补充 R-026 / R-027 / R-028 通道与设计说明。
+- 版本号升至 **2.0.4**（按 v2.0.1 → v2.0.2 → v2.0.3 → v2.0.4 顺序迭代），打包产物为 `NeteasePlaylistStudio-Setup-2.0.4.exe` 与 `NeteasePlaylistStudio-2.0.4-win-x64.zip`。
+
 ## [2.0.3] - 2027-01-01
 
 ### 新增

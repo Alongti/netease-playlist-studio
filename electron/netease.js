@@ -279,6 +279,95 @@ async function songYearMap(ids, cookie = '') {
   return map;
 }
 
+/** 红心写操作权限判定（纯函数，便于测试）：预留平台 / 未登录均为只读降级 */
+function likePermission(platform, loggedIn) {
+  if (platform !== 'netease') return { readOnly: true, unsupported: true, message: '该平台红心操作尚未接入' };
+  if (!loggedIn) return { readOnly: true, reason: '请先扫码登录网易云账号' };
+  return { readOnly: false };
+}
+
+/** 归一化歌曲详情（供详情页使用；计数字段缺失时为 null，不填假值） */
+function normalizeDetailSong(raw, extra = {}) {
+  const src = raw || {};
+  const ar = src.ar || src.artists || [];
+  const al = src.al || src.album || {};
+  const pt = Number(src.publishTime || (al && al.publishTime) || extra.publishTime || 0);
+  const num = (v) => (Number.isFinite(Number(v)) && v !== null && v !== '' ? Number(v) : null);
+  return {
+    id: Number(src.id || extra.id),
+    name: src.name || extra.name || '',
+    artists: ar.map((a) => a && a.name).filter(Boolean),
+    album: al.name || extra.album || '',
+    albumId: Number(al.id || extra.albumId || 0),
+    coverUrl: al.picUrl || extra.coverUrl || '',
+    durationMs: Number(src.dt || src.duration || extra.durationMs || 0),
+    publishTime: pt,
+    year: pt > 0 ? new Date(pt).getFullYear() : null,
+    likedCount: num(extra.likedCount),
+    likedCountDesc: extra.likedCountDesc || '',
+    commentCount: num(extra.commentCount),
+    shareCount: num(extra.shareCount),
+    liked: extra.liked == null ? null : Boolean(extra.liked),
+    loggedIn: Boolean(extra.loggedIn),
+  };
+}
+
+/** 歌曲红心数量（/song/red/count，匿名可读） */
+async function songRedCount(id, cookie = '') {
+  const sid = Number(id);
+  if (!(sid > 0)) throw new NeteaseError('歌曲 ID 不合法', 400);
+  const j = await apiGet('/song/red/count', { id: sid }, cookie);
+  const d = (j && j.data) || {};
+  return {
+    likedCount: Number.isFinite(Number(d.count)) ? Number(d.count) : null,
+    likedCountDesc: d.countDesc || '',
+  };
+}
+
+/** 当前账号是否喜欢这些歌曲（/song/like/check，需登录） */
+async function songLikeCheck(ids, cookie = '') {
+  const list = (ids || []).map(Number).filter((n) => Number.isFinite(n) && n > 0);
+  if (!list.length) throw new NeteaseError('歌曲 ID 不合法', 400);
+  const j = await apiGet('/song/like/check', { ids: list.join(',') }, cookie);
+  const checked = Array.isArray(j.checked) ? j.checked.map(Number) : [];
+  return { code: Number(j.code), checked };
+}
+
+/** 红心 / 取消红心（/radio/like weapi，需登录；失败由调用方降级回滚） */
+async function songLike(id, like, cookie) {
+  const sid = Number(id);
+  if (!(sid > 0)) throw new NeteaseError('歌曲 ID 不合法', 400);
+  const j = await weapiPost('radio/like', { trackId: sid, like: Boolean(like), alg: 'itembased', time: '3' }, cookie);
+  return { code: Number(j.code), message: j.message || j.msg || '' };
+}
+
+/** 歌曲评论（/comment/music，热门 + 最新） */
+async function songComments(id, cookie = '', limit = 20, offset = 0) {
+  const sid = Number(id);
+  if (!(sid > 0)) throw new NeteaseError('歌曲 ID 不合法', 400);
+  const j = await apiGet(
+    '/comment/music',
+    { id: sid, limit: Math.min(50, Math.max(1, Number(limit) || 20)), offset: Math.max(0, Number(offset) || 0) },
+    cookie,
+  );
+  const mapC = (c) => {
+    if (!c) return null;
+    return {
+      id: Number(c.commentId),
+      user: (c.user && c.user.nickname) || '',
+      avatar: (c.user && c.user.avatarUrl) || '',
+      content: c.content || '',
+      timeStr: c.timeStr || '',
+      likedCount: Number(c.likedCount) || 0,
+    };
+  };
+  return {
+    total: Number(j.total) || 0,
+    comments: (j.comments || []).map(mapC).filter(Boolean),
+    hot: (j.hotComments || []).map(mapC).filter(Boolean),
+  };
+}
+
 /** 歌词（原文 + 翻译） */
 async function lyric(id, cookie = '') {
   const j = await apiGet('/lyric', { id }, cookie);
@@ -456,6 +545,8 @@ module.exports = {
   getCsrf,
   sleep,
   normalizeSong,
+  normalizeDetailSong,
+  likePermission,
   searchSongs,
   songDetailSongs,
   songYearMap,
@@ -465,6 +556,10 @@ module.exports = {
   toplist,
   recentSongs,
   similarSongs,
+  songRedCount,
+  songLikeCheck,
+  songLike,
+  songComments,
   recommendSongs,
   personalFm,
   songUrl,

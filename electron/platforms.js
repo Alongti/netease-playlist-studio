@@ -3,9 +3,11 @@
 /**
  * 多平台元数据与主题规则（纯函数，无 Electron 依赖，便于单元测试）。
  *
- * - status: 'ready'     已经接入并可用
+ * - status: 'ready'     已经接入并可用（部分能力可用时以 capabilities 为准）
  *           'reserved'  登录 / 数据接口已预留，等待官方开放或适配器接入
  * - loginMode: 'qr' 扫码登录 | 'none' 无需登录 | 'reserved' 预留接口
+ * - adapter: 是否挂接了 electron/platform-adapters.js 适配器
+ * - capabilities: 匿名状态下可用的能力矩阵（search / songDetail / songUrl / lyric / playlist / login）
  * - 每个平台自带一套品牌配色，渲染层用 html[data-platform="<id>"] 应用。
  */
 
@@ -21,6 +23,8 @@ const PLATFORMS = [
     status: 'ready',
     loginMode: 'qr',
     loginLabel: '扫码登录',
+    adapter: true,
+    capabilities: { search: true, songDetail: true, songUrl: true, lyric: true, playlist: true, login: true },
     color: '#e0352b',
     colorDark: '#c4271e',
     colorSoft: '#fdeeed',
@@ -39,6 +43,8 @@ const PLATFORMS = [
     status: 'ready',
     loginMode: 'none',
     loginLabel: '无需登录',
+    adapter: true,
+    capabilities: { search: false, songDetail: false, songUrl: true, lyric: true, playlist: false, login: false },
     color: '#0e9f8e',
     colorDark: '#0b7d70',
     colorSoft: '#e2f6f3',
@@ -54,9 +60,11 @@ const PLATFORMS = [
     name: 'QQ 音乐',
     short: 'QQ音乐',
     letter: 'Q',
-    status: 'reserved',
-    loginMode: 'reserved',
-    loginLabel: '接口预留',
+    status: 'ready',
+    loginMode: 'none',
+    loginLabel: '匿名可用',
+    adapter: true,
+    capabilities: { search: true, songDetail: true, songUrl: false, lyric: true, playlist: false, login: false },
     color: '#1fc46b',
     colorDark: '#149c53',
     colorSoft: '#e7f9ef',
@@ -64,17 +72,19 @@ const PLATFORMS = [
     gradient: ['#4ade80', '#10b981'],
     hero: ['#12261c', '#163a2a', '#0f4a35'],
     glow: ['#e3f7ec', '#e6f3ff'],
-    features: ['登录接口已预留', '内容空间与配色已就绪', '适配器接入后即可启用'],
-    note: '登录接口已预留：QQ 音乐未提供面向个人开发者的公开登录 API，等待官方授权或接入适配器。',
+    features: ['匿名搜索 · 歌曲详情 · 歌词', '播放链接需登录 / 会员，暂不可用'],
+    note: '匿名可搜索、查看详情与歌词；播放链接需登录或会员，当前未接入，付费曲目不做绕过。',
   },
   {
     id: 'kugou',
     name: '酷狗音乐',
     short: '酷狗',
     letter: 'K',
-    status: 'reserved',
-    loginMode: 'reserved',
-    loginLabel: '接口预留',
+    status: 'ready',
+    loginMode: 'none',
+    loginLabel: '匿名可用',
+    adapter: true,
+    capabilities: { search: true, songDetail: false, songUrl: false, lyric: false, playlist: false, login: false },
     color: '#2a7fff',
     colorDark: '#1b63d6',
     colorSoft: '#e8f1ff',
@@ -82,17 +92,19 @@ const PLATFORMS = [
     gradient: ['#60a5fa', '#2563eb'],
     hero: ['#101c2e', '#15294a', '#0f3557'],
     glow: ['#e4efff', '#e6f7ff'],
-    features: ['登录接口已预留', '内容空间与配色已就绪', '适配器接入后即可启用'],
-    note: '登录接口已预留：酷狗音乐未提供面向个人开发者的公开登录 API，等待官方授权或接入适配器。',
+    features: ['匿名搜索可用', '播放 / 歌词下载需登录或签名，暂不可用'],
+    note: '匿名搜索可用；播放链接与歌词内容下载接口需登录 / 签名，当前未接入，付费曲目不做绕过。',
   },
   {
     id: 'kuwo',
     name: '酷我音乐',
     short: '酷我',
     letter: 'W',
-    status: 'reserved',
-    loginMode: 'reserved',
-    loginLabel: '接口预留',
+    status: 'ready',
+    loginMode: 'none',
+    loginLabel: '匿名可用',
+    adapter: true,
+    capabilities: { search: true, songDetail: false, songUrl: true, lyric: false, playlist: false, login: false },
     color: '#ff8a1f',
     colorDark: '#d96c0a',
     colorSoft: '#fff1e2',
@@ -100,8 +112,8 @@ const PLATFORMS = [
     gradient: ['#ffb347', '#f97316'],
     hero: ['#2a1a10', '#3f2414', '#4a2a12'],
     glow: ['#fff0e0', '#ffe9d6'],
-    features: ['登录接口已预留', '内容空间与配色已就绪', '适配器接入后即可启用'],
-    note: '登录接口已预留：酷我音乐未提供面向个人开发者的公开登录 API，等待官方授权或接入适配器。',
+    features: ['匿名搜索 · 标准码流试听', '歌词接口受限，暂不可用'],
+    note: '匿名可搜索与试听标准码流；歌词接口受限，VIP / 无版权曲目拿不到链接时给出降级提示。',
   },
   {
     id: 'soda',
@@ -111,6 +123,8 @@ const PLATFORMS = [
     status: 'reserved',
     loginMode: 'reserved',
     loginLabel: '接口预留',
+    adapter: false,
+    capabilities: { search: false, songDetail: false, songUrl: false, lyric: false, playlist: false, login: false },
     color: '#7b5cff',
     colorDark: '#5f41e0',
     colorSoft: '#eeebff',
@@ -119,7 +133,7 @@ const PLATFORMS = [
     hero: ['#1a1533', '#261b4d', '#3b1d5c'],
     glow: ['#ece8ff', '#fde8f6'],
     features: ['登录接口已预留', '内容空间与配色已就绪', '适配器接入后即可启用'],
-    note: '登录接口已预留：汽水音乐暂无公开的网页 / 第三方登录 API，等待官方开放或接入适配器。',
+    note: '未找到可匿名访问的公开接口：抖音系接口需签名（X-Bogus / a_bogus）与登录态，被风控拦截（403），暂不可接入。',
   },
 ];
 
@@ -139,7 +153,14 @@ function getPlatform(id) {
 
 /** 返回可安全传给渲染层的平台描述（深拷贝，避免调用方改到常量） */
 function listPlatforms() {
-  return PLATFORMS.map((p) => ({ ...p, gradient: [...p.gradient], hero: [...p.hero], glow: [...p.glow], features: [...p.features] }));
+  return PLATFORMS.map((p) => ({
+    ...p,
+    gradient: [...p.gradient],
+    hero: [...p.hero],
+    glow: [...p.glow],
+    features: [...p.features],
+    capabilities: { ...p.capabilities },
+  }));
 }
 
 function normalizeCustomColors(raw) {

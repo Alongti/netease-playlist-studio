@@ -88,6 +88,24 @@ function sanitizeProgress(p) {
   };
 }
 
+/** 判断错误是否来自用户主动取消（electron-updater 的 CancellationError / 消息 cancelled） */
+function isCancelError(err) {
+  if (!err) return false;
+  if (err.name === 'CancellationError') return true;
+  const msg = String(err.message || err || '').trim();
+  return /^cancelled$/i.test(msg);
+}
+
+/** 创建下载取消令牌；electron-updater 不可用时退化为轻量等价对象 */
+function createCancelToken() {
+  try {
+    const { CancellationToken } = require('electron-updater');
+    return new CancellationToken();
+  } catch (e) {
+    return { cancelled: false, cancel() { this.cancelled = true; } };
+  }
+}
+
 /**
  * @param {object} opts
  * @param {object} opts.app Electron app（测试可传 { getVersion, isPackaged }）
@@ -112,18 +130,29 @@ function createUpdater({ app, send, env = process.env, autoUpdater = null, log =
   let disposed = false;
   let checkPromise = null;
   let downloadPromise = null;
+  let downloadToken = null;
   let mockTimer = null;
   let autoTimer = null;
   let autoInterval = null;
 
   function snapshot() {
     const canCheck = supported && !checkPromise && ['idle', 'not-available', 'error'].includes(state.status);
+    const canDownload = supported && state.status === 'available';
+    const canInstall = supported && state.status === 'downloaded';
+    const canPause = supported && state.status === 'downloading';
+    const canRedownload =
+      supported &&
+      (state.status === 'downloading' ||
+        state.status === 'paused' ||
+        (state.status === 'error' && Boolean(state.availableVersion)));
     return {
       ...state,
       progress: { ...state.progress },
       canCheck,
-      canDownload: supported && state.status === 'available',
-      canInstall: supported && state.status === 'downloaded',
+      canDownload,
+      canInstall,
+      canPause,
+      canRedownload,
     };
   }
 
@@ -200,6 +229,9 @@ function createUpdater({ app, send, env = process.env, autoUpdater = null, log =
       });
     });
     instance.on('error', (err) => {
+      // 用户主动取消（暂停/重新下载）产生的取消错误不算失败
+      if (state.status === 'paused') return;
+      if (downloadToken && downloadToken.cancelled && isCancelError(err)) return;
       handleError(err, state.manual);
     });
   }
@@ -236,6 +268,16 @@ function createUpdater({ app, send, env = process.env, autoUpdater = null, log =
           availableVersion: '9.9.9',
           releaseName: '自动更新测试版',
           progress: { percent: 42, transferred: 57784900, total: 137583094, bytesPerSecond: 3200000 },
+        };
+      } else if (mockMode === 'paused') {
+        state = {
+          ...state,
+          status: 'paused',
+          manual: true,
+          availableVersion: '9.9.9',
+          releaseName: '自动更新测试版',
+          releaseNotes: '• 新增应用内自动更新',
+          progress: { percent: 42, transferred: 57784900, total: 137583094, bytesPerSecond: 0 },
         };
       } else if (mockMode === 'error') {
         state = { ...state, status: 'error', manual: true, error: '网络不可用或连接超时，请检查网络后重试', lastCheckedAt: Date.now() };
@@ -291,7 +333,7 @@ function createUpdater({ app, send, env = process.env, autoUpdater = null, log =
       if (manual && !state.manual) patch({ manual: true });
       return checkPromise;
     }
-    if (['downloading', 'downloaded', 'installing'].includes(state.status)) return snapshot();
+    if (['downloading', 'paused', 'downloaded', 'installing'].includes(state.status)) return snapshot();
     patch({
       status: 'checking',
       manual: Boolean(manual),
@@ -325,6 +367,7 @@ function createUpdater({ app, send, env = process.env, autoUpdater = null, log =
   }
 
   function startMockDownload() {
+    if (mockTimer) { clearTimeout(mockTimer); mockTimer = null; }
     patch({
       status: 'downloading',
       manual: true,
@@ -348,9 +391,34 @@ function createUpdater({ app, send, env = process.env, autoUpdater = null, log =
     mockTimer = setTimeout(tick, 180);
   }
 
+  function startRealDownload() {
+    patch({ status: 'downloading', manual: true, error: '', progress: { percent: 0, transferred: 0, total: 0, bytesPerSecond: 0 } });
+    if (downloadPromise) return;
+    const token = createCancelToken();
+    downloadToken = token;
+    const p = updater
+      .downloadUpdate(token)
+      .then(() => {
+        // 已被取消（暂停/重开）时不把旧连接的完成结果当成下载完成
+        if (!token.cancelled && (state.status === 'downloading' || state.status === 'paused')) {
+          patch({ status: 'downloaded', progress: { ...state.progress, percent: 100 } });
+        }
+      })
+      .catch((e) => {
+        if (token.cancelled || isCancelError(e)) return; // 用户主动取消：保持暂停状态，不报错
+        handleError(e, true);
+      })
+      .finally(() => {
+        // 旧下载的 finally 不能清掉新下载的 Promise / 令牌
+        if (downloadPromise === p) downloadPromise = null;
+        if (downloadToken === token) downloadToken = null;
+      });
+    downloadPromise = p;
+  }
+
   function download() {
     if (!supported) throw new Error('当前版本不支持应用内更新');
-    if (state.status === 'downloaded' || state.status === 'downloading' || state.status === 'installing') return Promise.resolve(snapshot());
+    if (['downloaded', 'downloading', 'paused', 'installing'].includes(state.status)) return Promise.resolve(snapshot());
     if (state.status !== 'available' && !(state.status === 'error' && state.availableVersion)) {
       throw new Error('当前没有可下载的更新，请先检查更新');
     }
@@ -358,20 +426,48 @@ function createUpdater({ app, send, env = process.env, autoUpdater = null, log =
       startMockDownload();
       return Promise.resolve(snapshot());
     }
-    patch({ status: 'downloading', manual: true, error: '', progress: { percent: 0, transferred: 0, total: 0, bytesPerSecond: 0 } });
-    if (downloadPromise) return Promise.resolve(snapshot());
-    downloadPromise = updater
-      .downloadUpdate()
-      .then(() => {
-        if (state.status === 'downloading') patch({ status: 'downloaded', progress: { ...state.progress, percent: 100 } });
-      })
-      .catch((e) => {
-        handleError(e, true);
-      })
-      .finally(() => {
-        downloadPromise = null;
-      });
+    startRealDownload();
     return Promise.resolve(snapshot());
+  }
+
+  /** 暂停下载：保留当前进度，取消底层下载连接（不可断点续传） */
+  function pause() {
+    if (!supported) return snapshot();
+    if (state.status !== 'downloading') return snapshot();
+    if (mockMode) {
+      if (mockTimer) { clearTimeout(mockTimer); mockTimer = null; }
+      patch({ status: 'paused', manual: true, error: '', progress: { ...state.progress, bytesPerSecond: 0 } });
+      return snapshot();
+    }
+    if (downloadToken) {
+      try { downloadToken.cancel(); } catch (e) { log('[updater] 取消下载失败: ' + (e && e.message ? e.message : e)); }
+    }
+    patch({ status: 'paused', manual: true, error: '', progress: { ...state.progress, bytesPerSecond: 0 } });
+    return snapshot();
+  }
+
+  /** 重新下载：丢弃旧连接与令牌，进度从 0 重新开始（paused / error 有版本 / downloading 均可触发） */
+  async function redownload() {
+    if (!supported) throw new Error('当前版本不支持应用内更新');
+    const st = state.status;
+    if (['downloaded', 'installing'].includes(st)) return snapshot();
+    const canStart = st === 'downloading' || st === 'paused' || (st === 'error' && Boolean(state.availableVersion));
+    if (!canStart) throw new Error('当前没有可重新下载的更新');
+    if (mockMode) {
+      if (mockTimer) { clearTimeout(mockTimer); mockTimer = null; }
+      startMockDownload();
+      return snapshot();
+    }
+    // 先取消旧下载，再丢弃旧 Promise/令牌，让旧取消回调落地后再开新连接
+    if (downloadToken) {
+      try { downloadToken.cancel(); } catch (e) { log('[updater] 取消旧下载失败: ' + (e && e.message ? e.message : e)); }
+    }
+    downloadPromise = null;
+    downloadToken = null;
+    await Promise.resolve();
+    if (disposed) return snapshot();
+    startRealDownload();
+    return snapshot();
   }
 
   function install() {
@@ -414,9 +510,12 @@ function createUpdater({ app, send, env = process.env, autoUpdater = null, log =
     if (mockTimer) clearTimeout(mockTimer);
     if (autoTimer) clearTimeout(autoTimer);
     if (autoInterval) clearInterval(autoInterval);
+    if (downloadToken) { try { downloadToken.cancel(); } catch {} }
     mockTimer = null;
     autoTimer = null;
     autoInterval = null;
+    downloadToken = null;
+    downloadPromise = null;
   }
 
   init();
@@ -425,6 +524,8 @@ function createUpdater({ app, send, env = process.env, autoUpdater = null, log =
     snapshot,
     check,
     download,
+    pause,
+    redownload,
     install,
     start,
     dispose,
@@ -437,6 +538,8 @@ function registerUpdaterIpc(handle, updater) {
   handle('update:state', async () => updater.snapshot());
   handle('update:check', async () => updater.check({ manual: true }));
   handle('update:download', async () => updater.download());
+  handle('update:pause', async () => updater.pause());
+  handle('update:redownload', async () => updater.redownload());
   handle('update:install', async () => updater.install());
 }
 

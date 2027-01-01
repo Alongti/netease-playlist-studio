@@ -10,6 +10,7 @@ const { estimateFeatures, yearFromPublishTime, buildSequenceTrack, round2 } = re
 const recommend = require('./recommend');
 const { registerUpdaterIpc } = require('./updater');
 const platformsMeta = require('./platforms');
+const platformAdapters = require('./platform-adapters');
 const lyrics = require('./lyrics');
 const localLibrary = require('./local-library');
 const decoders = require('./decoders');
@@ -117,6 +118,9 @@ function registerIpc({ store, getApiPort, getWindow, updater }) {
   handle('theme:get', async () => store.theme);
   handle('theme:set', async (raw = {}) => store.setTheme(raw));
 
+  // 第三方平台适配器（QQ 音乐 / 酷狗 / 酷我 / 汽水；只做匿名公开请求，能力矩阵见 platforms.js）
+  const adapterMap = platformAdapters.registerPlatformAdapterIpc(handle, {});
+
   handle('local:library', async () => store.local);
 
   handle('local:pickFolders', async () => {
@@ -204,6 +208,17 @@ function registerIpc({ store, getApiPort, getWindow, updater }) {
       if (!res.url) throw new Error(res.error || '没有可用的播放链接');
       return { ...res, platform: 'netease', quality: res.quality, qualityLabel: res.levelLabel || '' };
     }
+    if (adapterMap[platform]) {
+      const res = await adapterMap[platform].songUrl(String(trackId || ''), { quality });
+      if (!res || !res.url) throw new Error('该平台没有可用的播放链接');
+      return {
+        ...res,
+        platform,
+        quality: res.quality || 'standard',
+        qualityLabel: res.quality === 'standard' ? '标准音质' : String(res.quality || '在线音质'),
+        br: Number(res.br) || 0,
+      };
+    }
     throw new Error('该平台尚未接入在线播放接口');
   });
 
@@ -220,7 +235,120 @@ function registerIpc({ store, getApiPort, getWindow, updater }) {
       const l = await netease.lyric(sid, store.cookie);
       return { ...lyrics.buildLyricBundle({ raw: l.raw, translated: l.translated }), source: l.raw ? 'netease' : 'none' };
     }
+    if (adapterMap[platform]) {
+      const l = await adapterMap[platform].lyric(String(trackId || ''));
+      const raw = (l && l.raw) || '';
+      const translated = (l && l.translated) || '';
+      return { ...lyrics.buildLyricBundle({ raw, translated }), source: raw ? platform : 'none' };
+    }
     throw new Error('该平台尚未接入歌词接口');
+  });
+
+  // ---------------- 歌曲详情 / 相似 / 百科 / 红心 / 评论 ----------------
+  handle('player:detail', async ({ platform = 'netease', trackId } = {}) => {
+    if (platform === 'local') {
+      const t = findLocalTrack(trackId);
+      if (!t) throw new Error('本地曲目不存在，请重新扫描曲库');
+      return {
+        platform: 'local',
+        id: String(t.id),
+        name: t.title || '未知歌曲',
+        artists: [t.artist].filter(Boolean),
+        album: t.album || '',
+        albumId: 0,
+        coverUrl: t.coverExt ? 'studio-local://cover/' + t.id : '',
+        durationMs: t.durationMs || 0,
+        publishTime: 0,
+        year: t.year || null,
+        likedCount: null,
+        likedCountDesc: '',
+        commentCount: null,
+        shareCount: null,
+        liked: null,
+        loggedIn: false,
+        local: true,
+        encrypted: t.encrypted || '',
+        format: t.format || t.ext || '',
+      };
+    }
+    if (platform !== 'netease') {
+      return { unsupported: true, platform, message: '该平台播放器能力尚未接入' };
+    }
+    const sid = Number(trackId);
+    if (!Number.isFinite(sid) || sid <= 0) throw new Error('歌曲 ID 不合法');
+    const cookie = store.cookie;
+    const loggedIn = store.loggedIn;
+    const songs = await netease.songDetailSongs([sid], cookie);
+    if (!songs.length) throw new Error('没有找到这首歌（ID ' + sid + '）');
+    // 计数字段逐项降级：任一接口失败则返回 null，界面显示「—」，不填假数字
+    let likedCount = null;
+    let likedCountDesc = '';
+    let commentCount = null;
+    try {
+      const rc = await netease.songRedCount(sid, cookie);
+      likedCount = rc.likedCount;
+      likedCountDesc = rc.likedCountDesc;
+    } catch { /* 红心数量不可用 */ }
+    try {
+      const cm = await netease.songComments(sid, cookie, 5, 0);
+      commentCount = cm.total;
+    } catch { /* 评论数量不可用 */ }
+    let liked = null;
+    if (loggedIn) {
+      try {
+        const ck = await netease.songLikeCheck([sid], cookie);
+        liked = ck.checked.includes(sid);
+      } catch { liked = null; }
+    }
+    return netease.normalizeDetailSong(songs[0], { likedCount, likedCountDesc, commentCount, shareCount: null, liked, loggedIn });
+  });
+
+  handle('player:similar', async ({ platform = 'netease', trackId } = {}) => {
+    if (platform !== 'netease') return { unsupported: true, message: '该平台相似推荐尚未接入' };
+    const sid = Number(trackId);
+    if (!(sid > 0)) throw new Error('歌曲 ID 不合法');
+    const tracks = await netease.similarSongs(sid, store.cookie);
+    return { platform: 'netease', tracks };
+  });
+
+  handle('player:wiki', async ({ platform = 'netease', trackId } = {}) => {
+    if (platform !== 'netease') return { unsupported: true, message: '该平台百科信息尚未接入' };
+    const sid = Number(trackId);
+    if (!(sid > 0)) throw new Error('歌曲 ID 不合法');
+    let meta;
+    if (wikiCache.has(sid)) {
+      meta = wikiCache.get(sid);
+    } else {
+      try {
+        meta = await netease.wikiSummary(sid, store.cookie);
+        wikiCache.set(sid, meta);
+      } catch (e) {
+        meta = { genres: [], tags: [], languages: [], bpm: null, error: (e && e.message) || String(e) };
+      }
+    }
+    let year = null;
+    try {
+      const y = await netease.songYearMap([sid], store.cookie);
+      year = y[String(sid)] || null;
+    } catch { /* 年份不可用 */ }
+    return { platform: 'netease', meta: { ...meta, year } };
+  });
+
+  handle('player:like', async ({ platform = 'netease', trackId, like = false } = {}) => {
+    const perm = netease.likePermission(platform, store.loggedIn);
+    if (perm.readOnly) return perm;
+    const sid = Number(trackId);
+    if (!(sid > 0)) throw new Error('歌曲 ID 不合法');
+    const r = await netease.songLike(sid, Boolean(like), store.cookie);
+    if (r.code === 200) return { ok: true, liked: Boolean(like) };
+    return { ok: false, error: r.message || ('操作失败（code=' + r.code + '）') };
+  });
+
+  handle('player:comments', async ({ platform = 'netease', trackId, limit = 20, offset = 0 } = {}) => {
+    if (platform !== 'netease') return { unsupported: true, message: '该平台评论尚未接入' };
+    const sid = Number(trackId);
+    if (!(sid > 0)) throw new Error('歌曲 ID 不合法');
+    return await netease.songComments(sid, store.cookie, limit, offset);
   });
 
   // ---------------- 自有账号体系（接口预留） ----------------
