@@ -5,10 +5,10 @@
 >
 > - 仓库路径：`D:\DSH-DB\netease-playlist-studio`
 > - 远端：`origin https://github.com/Alongti/netease-playlist-studio.git`
-> - 当前分支 / HEAD：`main`（tag `v2.0.1` = `1ddc7b9`；其后 UI 增量提交 `ef0a2d5`：隐藏账号卡片，见 §11）
-> - 当前版本：`package.json` = `2.0.1`，`python/studio_core.py` `VERSION = "2.0.1"`
-> - 最后核对：2027-01-01（UTC+8），Node 测试 83/83 通过，Python 测试 14/14 通过
-> - 上次更新：2027-01-01（建立本文件 + 隐藏账号与同步卡片增量记录）
+> - 当前分支 / HEAD：`main` @ `24c3a31`（**v2.0.2**：启动自检版本并提醒 + README 文案改版；已本地提交并 push `origin/main`，**尚未打 tag、未打包发布**，见 §11）。此前：tag `v2.0.1` = `1ddc7b9`；UI 增量 `e3b04fa`：隐藏账号卡片（原误写 `ef0a2d5`，已更正，见 §11）
+> - 当前版本：`package.json` = `2.0.2`，`python/studio_core.py` `VERSION = "2.0.2"`，`renderer/index.html` 页脚 v2.0.2，README 徽章 / 下载名 2.0.2
+> - 最后核对：2027-01-01（UTC+8），Node 测试 **85/85** 通过，Python 测试 14/14 通过
+> - 上次更新：2027-01-01（建立本文件 + 隐藏账号与同步卡片增量记录 + fastsh 工具环境补充见 §12 + **v2.0.2 启动自检与 README 文案改版记录（§2 / §11）**）
 
 ---
 
@@ -17,7 +17,7 @@
 - [0. 快速事实卡](#0-快速事实卡)
 - [1. 项目定位与品牌](#1-项目定位与品牌)
 - [2. 版本演进](#2-版本演进)
-- [3. 当前 v2.0.1 新增内容（完整清单）](#3-当前-v201-新增内容完整清单)
+- [3. v2.0.1 新增内容（完整清单，历史版本）](#3-v201-新增内容完整清单历史版本)
 - [4. 目录结构、关键模块职责与导出 API](#4-目录结构关键模块职责与导出-api)
 - [5. 测试与隐藏窗口冒烟方法](#5-测试与隐藏窗口冒烟方法)
 - [6. 构建 / 打包流程与注意事项](#6-构建--打包流程与注意事项)
@@ -26,6 +26,7 @@
 - [9. 已知限制与待办](#9-已知限制与待办)
 - [10. 每次重要变更后的日志更新规约](#10-每次重要变更后的日志更新规约)
 - [11. 增量变更记录（滚动追加）](#11-增量变更记录滚动追加)
+- [12. 工具环境补充 · fastsh](#12-工具环境补充--fastsh)
 - [附录 A：关键事实证据索引](#附录-a关键事实证据索引)
 
 ---
@@ -41,8 +42,8 @@
 | 开发依赖 | `electron 45.8.3`、`electron-builder 26.18.0` |
 | 打包配置 | `electron-builder.yml`：appId `com.github.neteaseplayliststudio`，asar，publish `generic` → GitHub Releases `releases/latest/download` |
 | 许可证 | MIT（`LICENSE` © 2026 NeteasePlaylistStudio contributors） |
-| 当前版本 | **2.0.1**（HEAD `1ddc7b9`，2027-01-01） |
-| 测试基线 | Node `npm test` = **83 项**；Python `unittest` = **14 项** |
+| 当前版本 | **2.0.2**（HEAD `24c3a31`，2027-01-01；已 push main，未打 tag、未打包发布） |
+| 测试基线 | Node `npm test` = **85 项**；Python `unittest` = **14 项** |
 | 数据存放 | `%APPDATA%/NeteasePlaylistStudio/studio-config.json`、`…/local-covers/`；导出文件在 `文档/NeteasePlaylistStudio/` |
 | 本地 dist 状态 | 仅到 `1.5.0` 的安装包 / zip / `latest.yml`（v2.0.x 尚未在本地重新打包） |
 | 发布方式 | push tag `v*` 触发 `.github/workflows/release.yml`（**必须经用户明确同意**） |
@@ -94,7 +95,7 @@
 
 ## 2. 版本演进
 
-> 时间均为 `CHANGELOG.md` / git 记录（UTC+8）。标注的测试数为该版本 CHANGELOG 记载的 Node 测试数（当前实测 83）。
+> 时间均为 `CHANGELOG.md` / git 记录（UTC+8）。标注的测试数为该版本 CHANGELOG 记载的 Node 测试数（当前实测 **85**）。
 
 | 版本 | 日期 | 主题（一句话） | Node 测试 | 关键内容 |
 |---|---|---|---|---|
@@ -106,18 +107,20 @@
 | **v1.5.0** | 2026-12-31 | 应用内自动更新 | 40 | `electron/updater.js` 封装 `electron-updater`（generic 源 → GitHub Releases `latest.yml`）；启动 4s 后静默检查、每 6h 一次；顶栏更新胶囊 + 更新说明/进度/重试；`update:*` 通道与 `update:status`；`STUDIO_UPDATE_MOCK` / `STUDIO_UPDATE_URL` 冒烟支持；修复 `make-icon.py` 在 Windows runner cp1252 下中文输出 `UnicodeEncodeError`；CI 去掉 npm cache（`package-lock.json` 被忽略） |
 | **v2.0.0** | 2027-01-01 | 多平台音乐工作台（平台切换 / 主题 / 音乐库 / 统一播放器） | 55 | `platforms.js`、`store.js` 多平台会话 `platforms:{active,sessions}` + 旧配置自动迁移、`theme` 字段；`local-library.js`（ID3v2/v1、FLAC、同名 `.lrc`、封面缓存）、`lyrics.js`（LRC 时间轴 + 翻译）、`account.js`；`studio-local://` 特权协议；统一播放器：`player:qualities / player:url / player:lyric`（网易云四档音质 + 本地源文件）；`tests/platforms.test.js`（15 项） |
 | **v2.1.0** | 2027-01-01 | 网易云 `.ncm` 内置解码 | 61 | 新增 `electron/ncm.js`（主密钥/元数据/封面/RC4 变体密钥流）；`local-library` 扫描 `.ncm` 只读文件头写入 `encrypted:'ncm'`、`format`、`durationMs`；`main.js` `serveNcmTrack` 按 Range 边读边解密；`tests/ncm.test.js`（6 项） |
-| **v2.0.1** | 2027-01-01 | 多平台加密下载格式内置解码 + 内嵌元数据与封面解析（**当前 HEAD**） | **83** | QMC / KGM / KWM / XM / TM 解码器、`decoders.js` 统一注册表、`audio-tags.js`、`local-library` 全加密后缀扫描、`main.js` 通用 `serveEncryptedTrack`、`ipc.js`/`store.js`/`renderer` 通用化；`vendor/kgm-mask.bin`；新增 3 个测试文件（8+6+8 项）；详见第 3 节 |
+| **v2.0.1** | 2027-01-01 | 多平台加密下载格式内置解码 + 内嵌元数据与封面解析（tag `v2.0.1` = `1ddc7b9`，已发布） | **83** | QMC / KGM / KWM / XM / TM 解码器、`decoders.js` 统一注册表、`audio-tags.js`、`local-library` 全加密后缀扫描、`main.js` 通用 `serveEncryptedTrack`、`ipc.js`/`store.js`/`renderer` 通用化；`vendor/kgm-mask.bin`；新增 3 个测试文件（8+6+8 项）；详见第 3 节 |
+| **v2.0.2** | 2027-01-01 | 启动自检版本并提醒用户 + README 文案改精简图示化清单（**当前 HEAD `24c3a31`**，仅本地提交并 push main，未打 tag、未打包发布） | **85** | R-023：`electron/updater.js` 状态新增 `startup` 标记，`start()` 首次自动检查 `check({ manual:false, startup:true })`（周期 / 手动保持 `startup:false`，冒烟 mock `not-available` 同样走启动自检流）；`renderer/app.js` `handleUpdateTransition` 启动自检完成时 toast「已是最新版本 vX.Y.Z」/ 发现新版本沿用顶栏胶囊并 toast「发现新版本 vX，点击右上角即可更新」/ 失败 toast 中文错误；`tests/updater.test.js` +2（9→11，Node 共 85）；R-022：README 文案改版（`✨ 特性` + emoji 短句清单，保留全部关键事实与结构）；版本号新规 2.0.2（package.json / studio_core.py / index.html / README 徽章与下载名）；同步 CHANGELOG [2.0.2] / README / docs/ARCHITECTURE.md §4.4 第 3 点；详见 §11 |
 
 ### 2.1 版本命名缘由（重要，勿踩坑）
 
-- 实际提交顺序：`v2.0.0`（`f196d5e`）→ NCM 解码提交 `ad8fd6c`（**打的是 tag `v2.1.0`**）→ 多平台解码提交 `1ddc7b9`（**打的是 tag `v2.0.1`**，即当前 HEAD）。
+- 实际提交顺序：`v2.0.0`（`f196d5e`）→ NCM 解码提交 `ad8fd6c`（**打的是 tag `v2.1.0`**）→ 多平台解码提交 `1ddc7b9`（**打的是 tag `v2.0.1`**）→ 隐藏账号卡片 `e3b04fa` → 启动自检 + README 文案改版 `24c3a31`（**v2.0.2，当前 HEAD，无 tag**）。
 - 即：先按 2.1.0 准备了 NCM 解码，随后**按用户要求以 2.0.1 版本号发布**（`CHANGELOG.md` [2.0.1]「变更」原文：「版本号升级到 2.0.1（按用户要求以此版本号发布）」）。所以 2.0.1 在语义化版本号上小于 2.1.0，但内容上**包含** 2.1.0 的 NCM 解码并新增 5 个解码器。
-- **风险提示**：仓库仍保留历史上更早的 tag `v2.1.0`（指向 `ad8fd6c`，落后于 main）。不要从 `v2.1.0` 标签构建/发布，否则产物会缺失 v2.0.1 的全部内容；后续版本号建议从 `2.0.2` 或 `2.2.0` 继续递增，避免与旧 tag 冲突。
-- 当前状态：`git describe`/HEAD = `v2.0.1` → `1ddc7b9`；`origin/main` 同步；工作区干净（仅未跟踪 `build/` 与 `NeteasePlaylistStudio/`，见 §6.5）。
+- **版本号新规（用户约定，v2.0.2 起生效）**：从 v2.0.1 起始，后续新版本按 **v2.0.2、v2.0.3…** 顺序递增，不再跳到 v2.1.x / v2.2.x。
+- **风险提示**：仓库仍保留历史上更早的 tag `v2.1.0`（指向 `ad8fd6c`，落后于 main）。不要从 `v2.1.0` 标签构建/发布，否则产物会缺失 v2.0.1 之后的全部内容；按新规 v2.0.2 之后应为 v2.0.3。
+- 当前状态：`HEAD` / `origin/main` = `24c3a31`（v2.0.2，**无 tag**）；最近 tag 仍为 `v2.0.1`（`1ddc7b9`）；工作区仅 `docs/PROJECT_LOG.md` 有未提交修改（见 §12.6）；未跟踪 `build/`、`NeteasePlaylistStudio/`、`docs/REQUIREMENTS_BACKLOG.md`。
 
 ---
 
-## 3. 当前 v2.0.1 新增内容（完整清单）
+## 3. v2.0.1 新增内容（完整清单，历史版本）
 
 提交 `1ddc7b9`（tag 对象 `8cbe749`）：「v2.0.1: 多平台加密下载格式内置解码 + 内嵌元数据与封面解析」，相对 `v2.0.0`（`f196d5e`）共 **25 个文件变更、+3450 / −51 行**。
 
@@ -234,7 +237,7 @@ netease-playlist-studio/
 ├─ renderer/                  原生 HTML/CSS/JS（app.js ≈155KB、index.html ≈47KB 含 CSP、styles.css ≈54KB）
 ├─ python/                    本地计算核心（studio_core.py / refactor.py / sequence.py / references/）
 ├─ scripts/                   build-core.mjs（PyInstaller 打包）、make-icon.py（Pillow 生成图标）
-├─ tests/                     Node 9 个测试文件（83 项）+ Python 2 个测试文件（14 项）
+├─ tests/                     Node 9 个测试文件（85 项）+ Python 2 个测试文件（14 项）
 ├─ docs/                      ARCHITECTURE.md、PRIVACY.md、screenshot-*.png、PROJECT_LOG.md（本文件）
 ├─ .github/workflows/         ci.yml（测试 + 语法检查）、release.yml（tag v* 发布）
 ├─ build/                     （未跟踪）图标源图、历史打包日志、冒烟夹具/结果/截图
@@ -290,7 +293,7 @@ netease-playlist-studio/
 | `tests/util.test.js` | 6 | Cookie 规范化、歌单来源解析、百科解析、weapi 输出 |
 | `tests/sequence.test.js` | 5 | 能量/情绪/氛围估算、年份换算、衔接特征 |
 | `tests/recommend.test.js` | 20 | 播放分类、画像、正负反馈、打分、多样性、跳过原因、总结、有效会话、里程碑、配置校验、Store 持久化 |
-| `tests/updater.test.js` | 9 | 更新说明清洗、中文错误映射、进度清理、支持判定、状态流、并发去重、失败重试、模拟模式 |
+| `tests/updater.test.js` | 11 | 更新说明清洗、中文错误映射、进度清理、支持判定、状态流、并发去重、失败重试、模拟模式；v2.0.2 新增 2 项：`start()` 自动检查的 `startup` 标记与状态推送、周期 / 手动检查不标记 `startup`、冒烟 mock `not-available` 的启动自检流 |
 | `tests/platforms.test.js` | 15 | 平台元数据、主题规范化、LRC、ID3v2/v1/FLAC、本地扫描、Store 迁移/隔离/持久化、音质、账号预留 |
 | `tests/ncm.test.js` | 6 | NCM 夹具解密、流式/分段一致、扫描入库、Store 字段、损坏兜底 |
 | `tests/qmc.test.js` | 8 | QMC 静态/Map v2/RC4、分块/流式 Range、QTag/songId、非法文件 |
@@ -308,7 +311,7 @@ netease-playlist-studio/
 ```powershell
 cd D:\DSH-DB\netease-playlist-studio
 
-# Node：9 个文件，共 83 项（package.json 的 npm test 即此命令）
+# Node：9 个文件，共 85 项（package.json 的 npm test 即此命令）
 npm test
 
 # Python：14 项（test_python_core.py 3 + test_sequence.py 11）
@@ -316,7 +319,7 @@ npm test
 # 若 PATH 中 python 即 3.9+ 也可直接：python -m unittest discover -s tests -p "test_*.py"
 ```
 
-- 2027-01-01 实测：Node v22.23.2 → `# tests 83 / # pass 83 / # fail 0`；`E:\py\python.exe`（Python 3.13.16）→ `Ran 14 tests … OK`。
+- 2027-01-01 实测：Node v22.23.2 → `# tests 85 / # pass 85 / # fail 0`（v2.0.2 新增 2 项后；v2.0.1 时为 83）；`E:\py\python.exe`（Python 3.13.16）→ `Ran 14 tests … OK`。
 - CI（`.github/workflows/ci.yml`）在 `push main` / PR 时于 `windows-latest` 跑同样两组测试，并 `node --check` 检查 `electron/main.js`、`ipc.js`、`netease.js`、`sequence.js`、`preload.js`、`renderer/app.js`。
 
 ### 5.2 环境变量（冒烟与测试专用）
@@ -329,7 +332,7 @@ npm test
 | `STUDIO_SMOKE_EVAL` | 在渲染层 `executeJavaScript` 执行一段 JS 并将返回值写入报告 `evalResult`（如 `build/smoke-220-eval.js`） | `electron/main.js` |
 | `STUDIO_SCREENSHOT` | 保存 PNG 截图路径；隐藏窗口时启用 `offscreen: true` 离屏渲染 + 8s 超时兜底 | `electron/main.js` |
 | `STUDIO_SMOKE_LOG` | 冒烟报告输出路径；默认 `<userData>/smoke-result.json` | `electron/main.js` |
-| `STUDIO_UPDATE_MOCK` | 仅当 `STUDIO_SMOKE` 同时存在时生效；`available / downloading / downloaded / not-available / error` 模拟更新状态流 | `electron/updater.js` |
+| `STUDIO_UPDATE_MOCK` | 仅当 `STUDIO_SMOKE` 同时存在时生效；`available / downloading / downloaded / not-available / error` 模拟更新状态流；`not-available` 也支持 v2.0.2 启动自检流（用于验证「已是最新版本」toast） | `electron/updater.js` |
 | `STUDIO_UPDATE_URL` | 冒烟模式下临时覆盖更新源（仅本地测试） | `electron/updater.js` |
 | `STUDIO_PYTHON` | 开发模式回退用 Python 可执行文件（未打包且无 `python/dist/studio-core.exe` 时） | `electron/python.js` |
 | `PYTHON` | `scripts/build-core.mjs` 打包本地核心时使用的 Python 可执行文件 | `scripts/build-core.mjs` |
@@ -363,7 +366,9 @@ Remove-Item Env:STUDIO_SMOKE, Env:STUDIO_USER_DATA, Env:STUDIO_SMOKE_EVAL, Env:S
 - 冒烟夹具生成脚本：`build/make-smoke-220-fixtures.js`（自造 QMC/KWM/TM 加密样本，落盘在 `build/smoke-220-music/`，含真实 WAV 结构的 KWM 夹具）。
 - 历史冒烟辅助文件（`build/` 未跟踪，仅本机留存）：`smoke-220-eval.js`、`smoke-220.json`、`smoke-150-mock.json`、`smoke-200-*.json`、`smoke-210-*.json`、`smoke-220-music/`、`smoke-220-userdata/`。
 - **硬性要求**：任何本地测试 / 验收都不得弹出抢占焦点的窗口（Electron 窗口、DevTools、授权/确认卡片）；需要界面验证时一律用 `STUDIO_SMOKE=1` 隐藏窗口或离屏截图，或先询问用户是否方便弹窗。
-- `STUDIO_UPDATE_MOCK` 示例（验证更新 UI，不联网）：额外设置 `$env:STUDIO_UPDATE_MOCK='available'`（或 `downloading` 等）一起跑隐藏冒烟。
+- `STUDIO_UPDATE_MOCK` 示例（验证更新 UI，不联网）：
+  - 验证启动自检「已是最新版本」：额外设置 `$env:STUDIO_UPDATE_MOCK='not-available'` 一起跑隐藏冒烟（v2.0.2 实测：`STUDIO_SMOKE=1` + `STUDIO_UPDATE_MOCK=not-available` + 隔离 `STUDIO_USER_DATA`，`errors=0`、版本 2.0.2、检出「已是最新版本 v2.0.2」）；
+  - 验证发现新版本 / 下载流：`$env:STUDIO_UPDATE_MOCK='available'`（或 `downloading` 等）。
 
 ---
 
@@ -380,7 +385,7 @@ Remove-Item Env:STUDIO_SMOKE, Env:STUDIO_USER_DATA, Env:STUDIO_SMOKE_EVAL, Env:S
 |---|---|---|
 | `start` | `electron .` | 启动应用（会显示窗口；**未经用户同意不要用来做验收**） |
 | `dev` | `electron . --dev` | 开发模式（显示窗口 + 分离 DevTools） |
-| `test` | `node --test tests/util.test.js … tests/decoders.test.js` | 83 项 Node 测试 |
+| `test` | `node --test tests/util.test.js … tests/decoders.test.js` | 85 项 Node 测试 |
 | `test:python` | `python -m unittest discover -s tests -p "test_*.py"` | 14 项（需 PATH 中 python 正确，或手动指定解释器） |
 | `icon` | `python scripts/make-icon.py` | 生成 `build/icon.png`、`build/icon.ico`（Pillow） |
 | `build:core` | `node scripts/build-core.mjs` | PyInstaller onefile → `python/dist/studio-core.exe`（读 `process.env.PYTHON || 'python'`，cwd=`python/`，`--hidden-import refactor/sequence`，`--add-data references/classify.py;references` 等） |
@@ -457,12 +462,16 @@ npx electron-builder --win nsis zip
 
 - 更新源：`electron-builder.yml` 的 generic 地址 `https://github.com/Alongti/netease-playlist-studio/releases/latest/download`（读取 `latest.yml` → 按 `sha512` 校验安装包；仅 HTTPS，`STUDIO_UPDATE_URL` 仅测试覆盖）。
 - 启用条件：仅 `app.isPackaged` 且非冒烟模式；开发模式 `reason='dev'`、冒烟无覆盖源 `reason='smoke'`、缺 `electron-updater` `reason='missing'`；免安装 zip 版与开发模式不启用自动更新。
-- 状态机：`idle → checking → available → downloading → downloaded → installing`，旁路 `not-available / error`；每次通过 `send('update:status', snapshot)` 推送，快照含 `canCheck / canDownload / canInstall`。
+- 状态机：`idle → checking → available → downloading → downloaded → installing`，旁路 `not-available / error`；每次通过 `send('update:status', snapshot)` 推送，快照含 `canCheck / canDownload / canInstall`；v2.0.2 起快照新增 **`startup` 标记**（默认 `false`，仅启动自检触发的检查为 `true`）。
 - 参数：`autoDownload = false`（用户点「下载更新」才下载）、`autoInstallOnAppQuit = true`（不立即重启则退出时安装）、`allowPrerelease = false`。
-- 检查节奏：主窗口创建后 `updater.start({ delayMs: 4000 })` → 4 秒后静默检查一次，之后每 6 小时一次；手动检查通过侧栏底部版本号（v2.0.1）触发。
+- 检查节奏：主窗口创建后 `updater.start({ delayMs: 4000 })` →
+  - 启动自检（v2.0.2）：4 秒后首次自动检查调用 `check({ manual: false, startup: true })`，状态携带 `startup: true`；若启动时状态为 `idle` 或 `not-available` 且已到周期则触发；
+  - 周期检查：之后每 6 小时一次，保持 `startup: false`；
+  - 手动检查：侧栏底部版本号（v2.0.2）触发，`manual: true`、`startup: false`，提示行为不变。
+- 启动自检提示（v2.0.2，`renderer/app.js` `handleUpdateTransition`）：启动自检完成（`st.startup` 且 `checking → not-available`）时 toast「已是最新版本 vX.Y.Z」；发现新版本沿用顶栏更新胶囊并 toast「发现新版本 vX，点击右上角即可更新」；启动自检失败 toast 中文错误。
 - 进度与安装：`sanitizeProgress` 清理进度并推送百分比 / 已下载 / 总大小 / 速度；完成后用户点「立即重启并安装」→ `quitAndInstall(true, true)`；错误经 `friendlyUpdateError` 转中文提示（404 未发布 / 网络 / 校验失败等），下载失败可重试且不会重复下载。
 - 更新说明：`normalizeReleaseNotes` 清洗 HTML 并截断到 1200 字。
-- 冒烟模拟：`STUDIO_SMOKE=1` + `STUDIO_UPDATE_MOCK=available|downloading|downloaded|not-available|error`（无需真实安装包）；`STUDIO_UPDATE_URL=<本地地址>` 在冒烟模式下真实验证检查/下载流程。
+- 冒烟模拟：`STUDIO_SMOKE=1` + `STUDIO_UPDATE_MOCK=available|downloading|downloaded|not-available|error`（无需真实安装包；`not-available` 同样走启动自检状态流，可验证「已是最新版本 vX.Y.Z」toast）；`STUDIO_UPDATE_URL=<本地地址>` 在冒烟模式下真实验证检查/下载流程。
 - IPC：`update:state / update:check / update:download / update:install`，事件 `update:status`。
 - Windows 侧：`dist/latest.yml` 由 electron-builder 在打包时生成（结构：`version / files[].url, sha512, size / path / sha512 / releaseDate`，见现有 1.5.0 样本）。
 
@@ -487,6 +496,9 @@ npx electron-builder --win nsis zip
 | **凭据脱敏** | 严禁把 GitHub PAT、Cookie、密钥或凭据原文写入仓库 / 日志 / 报告；需要时说明「由用户提供，不落盘」 | 本文件不含任何凭据；`SECURITY.md` 也要求勿提交真实 `studio-config.json` / Cookie |
 | **数据只在本机** | 不收集遥测、不上传；不修改/删除用户原网易云歌单（写回只新建歌单 / 追加歌曲）；不复制本地音频、不落盘解密副本 | 写回仅 `playlist/create` + `playlist/manipulate/tracks(op=add)`；解密全程内存流 |
 | **真实版权素材不入库** | 测试与冒烟使用自造加密夹具；不在仓库放入真实版权音乐 | `tests/*.test.js` 构造夹具；`build/smoke-220-music/` 为自造样本且 `build/` 未跟踪 |
+| **本机命令执行偏好（fastsh）** | cmd / PowerShell 类任务优先用 `fastsh batch`（多条独立命令一次并行）或 `fastsh run`（内置命令零子进程）加速；复杂 PowerShell cmdlet、JSON 结构操作、长任务回退 PowerShell 工具；fastsh 仅为本机加速工具，**不是项目依赖**，不写入 `package.json` / 仓库脚本 / README | 见 §12「工具环境补充 · fastsh」 |
+| **版本号递增新规（v2.0.2 起）** | 从 v2.0.1 起始，后续新版本按 **v2.0.2、v2.0.3…** 顺序递增（不再跳到 v2.1.x）；发布前核对 `package.json`、`python/studio_core.py`、`renderer/index.html`、README 徽章与下载名一致 | 见 §2.1、§11 v2.0.2 条目；旧 tag `v2.1.0` 仅作历史保留，勿用于发布 |
+| **README / 文案风格（R-022）** | 文案 / UI 更精简、图示化、美观：如 `✨ 特性` + emoji 短句清单；可用自绘或公开开源 UI 图标/图标库，不强制 emoji；改动前先记录台账，等用户明确指示再改 README 等文案 | v2.0.2 已按用户指示完成 README 改版（见 §11） |
 | **中文交付** | 所有汇报、文档、提交说明使用中文；发布工作流生成的 Release 名称为 `NeteasePlaylistStudio v<version>` | 对应本文件与 CHANGELOG 风格 |
 
 > 以上偏好来自用户长期设定（不弹窗、允许并行子代理、发布须经同意）及本次任务明确约束；若用户后续有变更，以最新对话为准并同步更新本节。
@@ -513,13 +525,14 @@ npx electron-builder --win nsis zip
 
 - [ ] **（发布前必做）** 为 v2.0.x 重新执行本地或 CI 打包，替换 `dist/` 中仍为 1.5.0 的旧产物与 `latest.yml`；不要直接复用旧 `studio-core.exe`（`python/dist` 7.6 MB 与安装目录 9.27 MB 版本不一致，重新 `build:core`）。
 - [ ] **文档同步**：`docs/ARCHITECTURE.md` §4.1 仍保留 v2.1.0 的旧描述「`main.js` 的协议处理器里走 `serveNcmTrack`」，实际 v2.0.1 已改为通用 `serveEncryptedTrack`（§4.2 已说明），后续顺手清理该旧称。
-- [ ] **版本号遗留**：仓库保留旧 tag `v2.1.0`（指向 `ad8fd6c`，内容落后于 `v2.0.1`）；后续版本从 `2.0.2` / `2.2.0` 起递增，发布前核对 `git describe` 与 `package.json`，避免误用旧 tag。
+- [ ] **版本号遗留**：仓库保留旧 tag `v2.1.0`（指向 `ad8fd6c`，内容落后于 `v2.0.1`）；已按用户新规从 **v2.0.2** 起顺序递增（v2.0.2 → v2.0.3…），发布前核对 `git describe` 与 `package.json`，避免误用旧 tag。
+- [ ] **v2.0.2 发布待定（须经用户明确同意）**：`24c3a31`（v2.0.2）仅本地提交并 push `main`，**尚未打 tag、未打包发布**；如需上线须按 §7.4 走 tag `v2.0.2` 触发 Release，并先重打包 `studio-core.exe`。旧 tag 之前遗留的「隐藏账号卡片」与「启动自检 / README 改版」均已包含在 `24c3a31` 中，尚未进入任何 GitHub Release 安装包。
 - [ ] **真实样本端到端验证**（仅本机手动、结果记录到本日志即可，样本不入库）：QMC（含 Map v2 / RC4 / QTag）、KGM/KGMA/VPR、KWM、XM、TM 各测 1-2 个真实文件，确认 `local:scan` 元数据、`player:url` 文案与 `<audio>` 时长/拖动。
 - [ ] **QMC 增强（可选，视需求）**：双层 `EncV2` EKey 与 `STag` 尾部支持（STag 需联网取密钥，与当前「解码器不联网」安全承诺冲突，若要实现须先与用户确认并更新 `SECURITY.md` / `PRIVACY.md`）。
 - [ ] **依赖可复现性**：`package-lock.json` 被忽略、`electron-updater` 为 `^` 范围；如出现构建漂移可考虑锁定或重新纳入 lock 文件（需用户同意）。
 - [ ] **冒烟夹具与脚本收编**：`build/` 中 `make-smoke-220-fixtures.js`、`smoke-220-eval.js` 等目前未跟踪；若希望长期复用可移入 `scripts/` 或 `tests/` 并纳入版本管理（需用户同意）。
 - [ ] **工作区清理**：确认 `NeteasePlaylistStudio/`（本机安装目录）不属于仓库；发布前避免误提交。
-- [ ] 其余未发现阻塞问题；v2.0.1 全部 83 + 14 项测试通过。
+- [ ] 其余未发现阻塞问题；当前 v2.0.2 全部 **85 + 14** 项测试通过。
 
 ---
 
@@ -570,15 +583,16 @@ npx electron-builder --win nsis zip
 
 1. 读 `docs/PROJECT_LOG.md`（本文件）→ `git log --oneline -15` → `git status`。
 2. 核对 `package.json` 版本与 `git tag --points-at HEAD` 是否一致；注意历史 tag `v2.1.0` 早于 `v2.0.1`（§2.1）。
-3. 跑 `npm test` 与 Python 测试确认基线（83 / 14）。
+3. 跑 `npm test` 与 Python 测试确认基线（**85** / 14）。
 4. MEMORY/偏好：不弹窗、允许子代理并行、发布须经用户同意（§8）。
 5. 任何改动完成后回到 §10.1 判断是否需更新本文件。
+6. 本机工具环境：优先 `fastsh batch` / `fastsh run`（§12）；若当前会话工具列表未加载 fastsh MCP 工具，直接在 PowerShell 工具里调用 `fastsh` CLI（路径 `C:\Users\26566\AppData\Local\fastsh\fastsh.exe`）即可。
 
 ---
 
 ## 11. 增量变更记录（滚动追加）
 
-### 2027-01-01 · 隐藏「账号与同步（接口预留）」卡片（commit `ef0a2d5`，v2.0.1 发布后 UI 调整）
+### 2027-01-01 · 隐藏「账号与同步（接口预留）」卡片（commit `e3b04fa`，v2.0.1 发布后 UI 调整；原误写 `ef0a2d5`，已按 R-017 更正）
 
 - **背景 / 用户规划**：后续将租用云服务器提供账号体系，用户可选择登录并把数据存储到云端，但**不强制所有用户注册登录**；该账号入口在功能正式开放前不显示在 APP 中。
 - **改动**：
@@ -591,15 +605,93 @@ npx electron-builder --win nsis zip
 - **发布状态提醒**：GitHub Release `v2.0.1` 已由 tag `v2.0.1`（commit `1ddc7b9`，隐藏卡片之前）的 Release 工作流成功发布，因此**已发布的 v2.0.1 安装包仍显示该卡片**；此 UI 调整在 tag 之后提交，如需进入安装包须经用户同意后发布新版本（如 `v2.0.2`）或重新打包。
 - **本地打包子代理**：`o_000H9FyfzPN` 仍在本地用 electron-builder 生成 2.0.1 安装包 / zip（如产物晚于本改动生成，可能已包含隐藏卡片后的 `renderer/`，与已发布 Release 资产以 CI 构建为准）。
 
+### 2027-01-01 · v2.0.2：启动自检版本并提醒 + README 文案改版（commit `24c3a31`，已本地提交并 push `main`，**未打 tag、未打包发布**）
+
+- **版本号（用户新规）**：按「从 v2.0.1 起始，新版本按 v2.0.2、v2.0.3… 顺序递增」升到 **2.0.2**——`package.json`、`python/studio_core.py`（`VERSION = "2.0.2"`）、`renderer/index.html`（页脚 `v2.0.2`）、`README.md` 徽章（`version-2.0.2`）与下载名（`NeteasePlaylistStudio-Setup-2.0.2.exe`、`NeteasePlaylistStudio-2.0.2-win-x64.zip`）全部同步；`CHANGELOG.md` [2.0.2] 注明打包产物名。
+- **R-023 启动自检版本并提醒**：
+  - `electron/updater.js`：状态新增 `startup` 标记（默认 `false`）；`start()` 首次自动检查调用 `check({ manual: false, startup: true })`；周期检查与手动检查保持 `startup: false`；冒烟 mock `not-available` 也支持启动自检状态流。
+  - `renderer/app.js`：`handleUpdateTransition` 在启动自检完成时——未发现新版本 toast「已是最新版本 vX.Y.Z」；发现新版本沿用顶栏更新胶囊并 toast「发现新版本 vX，点击右上角即可更新」；启动自检失败 toast 中文错误；手动检查行为不变。
+  - `tests/updater.test.js` 新增 2 项（该文件 9 → 11 项，Node 测试基线 **83 → 85 项**）：`start()` 自动检查的 `startup` 标记与状态推送；周期 / 手动检查不标记 `startup`、冒烟 mock `not-available` 的启动自检流。
+- **R-022 README 文案改版**：`README.md` 改为更精简的图示化清单风格（`✨ 特性` 小标题 + emoji 开头短句列表等），保留全部关键事实与项目结构，并同步 2.0.2 版本徽章与下载名。此前 §12.6 记录的「工作区 README.md 有未提交修改」即此改版，现已随本提交入库，工作区 README 变干净。
+- **文档同步**：`CHANGELOG.md`（新增 [2.0.2]）、`README.md`、`docs/ARCHITECTURE.md`（§4.4 第 3 点「启动自检与周期检查」）；`docs/PROJECT_LOG.md`（本文件：文档头、§0、§2、§2.1、§4、§5、§6、§7.3、§8、§9.2、§10.4、附录同步）。
+- **验证**：`npm test` **85/85** 通过（2027-01-01 实测，`# tests 85 / # pass 85 / # fail 0`）；Python 测试 14/14 通过；隐藏窗口冒烟（`STUDIO_SMOKE=1` + `STUDIO_UPDATE_MOCK=not-available` + 隔离 `STUDIO_USER_DATA`）`errors=0`、版本 2.0.2、检出「已是最新版本 v2.0.2」。
+- **提交与发布状态**：`24c3a31` 仅本地提交并 push `main`（`origin/main` 已同步）；**无 tag、未打包、未发布**。`NeteasePlaylistStudio-Setup-2.0.2.exe` / `NeteasePlaylistStudio-2.0.2-win-x64.zip` 尚未生成；如需发布须经用户明确同意后按 §7.4 打 tag `v2.0.2` 触发 `release.yml`（先重新 `build:core`）。
+- **记录更正（R-017）**：上一节「隐藏账号卡片」条目的 commit 原误写为 `ef0a2d5`，实际为 **`e3b04fa`**（`ui: 暂时隐藏账号与同步预留卡片；docs: 新增持久化项目日志 PROJECT_LOG`），已更正标题与文首 HEAD 说明。
+
+---
+
+## 12. 工具环境补充 · fastsh
+
+> 记录时间：2027-01-01（UTC+8）。性质：**本机 / 用户级命令执行加速工具接入记录，不属于项目源码或依赖**；不改变 `D:\DSH-DB\netease-playlist-studio` 的技术栈、构建与发布流程。
+
+### 12.1 接入缘由
+
+- 2027-01-01 用户要求：将 GitHub 上找到的 **fastsh** 接入当前环境，用于加速 cmd / PowerShell 调用（减少每次 shell 启动与子进程开销，支持内置命令与并行批处理）。
+
+### 12.2 版本、下载与校验
+
+| 项 | 值 |
+|---|---|
+| 项目 / 版本 | `QwinkleTee/fastsh` **v2.0.3**，Windows x86_64 单文件版 |
+| 下载物 | `fastsh-windows-x86_64.exe` |
+| 校验 | 核对官方 `SHA256SUMS.txt` 通过：`fastsh-windows-x86_64.exe` SHA256 = `3623fb92307a8c8a8ccd74666a30551531201717bc58008f7e88824d9c90a809` |
+| 安装路径 | `C:\Users\26566\AppData\Local\fastsh\fastsh.exe` |
+
+### 12.3 安装动作与改动范围（`fastsh install --with-rules`）
+
+- 自动检测并配置了以下客户端 / 环境（均保留 `.fastsh.bak` 备份，可回滚）：
+  - **DSH Desktop**：`~/.dsh/profiles/desktop`
+  - **DSH web**：`~/.dsh/profiles/web`
+  - **Claude Code**：`~/.claude.json`、`~/.claude/rules/fastsh.md`、`~/.claude/settings.json`（hooks）
+  - **Claude Desktop**
+  - **Copilot CLI**：`~/.copilot`
+- 创建开始菜单快捷方式 `fastsh.lnk`。
+- 以上均为用户目录配置，**未改动项目仓库任何文件**。
+- 卸载方式：`fastsh uninstall`，随后删除 `%LOCALAPPDATA%\fastsh` 目录。
+
+### 12.4 实测性能（fastsh doctor + 主代理 batch 实测）
+
+`fastsh doctor`（本机）：
+
+| 测试项 | 耗时 / 结果 |
+|---|---|
+| built-in `echo` | 0.31 ms |
+| 12x 并行 | 23 ms |
+| 6x 并行 `rg` | 40 ms → 20 ms |
+| external `cmd` | 94 ms |
+| PowerShell 5.1 | 593.7 ms（相对 built-in 慢 **1941x**） |
+
+主代理 batch 实测（`--cwd` 指向项目目录，6 条命令：`git status` / `git log` / `rg --counts` / `fd` / `node --version` / `echo`）：
+
+- 总耗时 **407 ms**，exit 0；其中 `rg`（built-in）56 ms、`fd` 25 ms。
+- 20 次独立 `fastsh run -q "echo ok"` 累计 **1634 ms**（每次仍有一次 PowerShell 启动外部 exe 的开销）→ **多个独立命令优先合并成一次 `fastsh batch`，不要循环多次 `fastsh run`**。
+
+### 12.5 使用约定
+
+1. **优先 fastsh**：主代理后续 cmd / PowerShell 类任务优先使用：
+   - `fastsh batch`：多条独立命令一次并行执行（首选，避免重复起进程）；
+   - `fastsh run`：单条内置命令（`rg` / `fd` / `awk` / `jq` / `sed` / `diff` / `outline` / `slice` 等，零子进程，最快）。
+2. **回退 PowerShell 工具**：复杂 PowerShell cmdlet、JSON 结构操作、需要交互/状态保持/长时运行的任务，仍使用 PowerShell 工具。
+3. **MCP 工具加载**：fastsh 的 MCP 工具需在支持 MCP 的客户端**重启 / 重载后**才会出现在工具列表；本会话 harness 工具列表未动态加载，因此先在 PowerShell 工具内直接调用 `fastsh` CLI（`C:\Users\26566\AppData\Local\fastsh\fastsh.exe`），效果相同，不要因 MCP 工具未出现而误判 fastsh 不可用。
+4. **项目边界**：fastsh 是用户级工具，不写入 `package.json` 脚本、不提交到仓库、不写进 README 的「从源码开发」步骤；仅在本文件记录。
+5. **安全**：fastsh 为第三方工具，仅通过官方发布校验安装；后续升级需重新核对 `SHA256SUMS.txt`。不涉及任何 PAT / Cookie / 密钥记录。
+
+### 12.6 协作提醒
+
+- 截至本记录时，工作区 `README.md` 存在**非本工具接入产生**的未提交修改（`git status` 显示 `M README.md`）；fastsh 接入过程未改动 `README.md`，后续提交 / 整理时请勿误将其当作 fastsh 变更改动或回退。
+  - **后续更新（2027-01-01，v2.0.2）**：该 README 修改即 R-022 文案改版（精简 + emoji 图示化清单），已随 commit `24c3a31` 提交并 push `main`，工作区 `README.md` 现已无未提交改动（见 §11）。
+- 同批未跟踪项：`docs/REQUIREMENTS_BACKLOG.md`（零碎需求台账，另有子代理维护）、`build/`、`NeteasePlaylistStudio/`（见 §6.5、§11）。
+
 ---
 
 ## 附录 A：关键事实证据索引
 
 | 事实 | 来源文件 / 命令 |
 |---|---|
-| 当前版本 2.0.1、HEAD `1ddc7b9`、tag 列表与日期 | `git log --oneline --decorate -n 40`、`git for-each-ref refs/tags`、`package.json` |
+| 当前版本 2.0.2、HEAD `24c3a31`（无 tag；最近 tag `v2.0.1` = `1ddc7b9`）、tag 列表与日期 | `git log --oneline --decorate -n 40`、`git for-each-ref refs/tags`、`package.json` |
 | v2.0.1 改动范围（25 文件 +3450/−51） | `git show --stat 1ddc7b9` |
-| 版本演进与各版本测试数 | `CHANGELOG.md`（[1.0.0]–[2.0.1]） |
+| v2.0.2 改动范围（9 文件 +131/−66）与提交说明 | `git show --stat 24c3a31`（`CHANGELOG.md`、`README.md`、`docs/ARCHITECTURE.md`、`electron/updater.js`、`package.json`、`python/studio_core.py`、`renderer/app.js`、`renderer/index.html`、`tests/updater.test.js`） |
+| 版本演进与各版本测试数 | `CHANGELOG.md`（[1.0.0]–[2.0.2]） |
 | 品牌、功能、使用说明、构建命令、项目结构 | `README.md` |
 | 模块设计、数据目录、测试说明 | `docs/ARCHITECTURE.md`（§4.1–§4.5、§5、§6、数据目录、测试） |
 | 隐私与数据流 | `docs/PRIVACY.md` |
@@ -614,5 +706,5 @@ npx electron-builder --win nsis zip
 | 结构改造 / 更新 / 平台 | `electron/updater.js`、`electron/platforms.js`、`electron/python.js` |
 | 构建与打包配置 | `package.json` scripts、`electron-builder.yml`、`scripts/build-core.mjs`、`.github/workflows/release.yml`、`ci.yml` |
 | kgm-mask 大小与哈希 | `Get-FileHash -Algorithm SHA256 electron/vendor/kgm-mask.bin` → `BAB00C80…FC1`，4,194,304 字节 |
-| 测试实测 | 2027-01-01：`node --test` 9 文件 → 83 pass / 0 fail；`E:\py\python.exe -m unittest discover` → Ran 14 tests OK |
+| 测试实测 | 2027-01-01（v2.0.2）：`node --test` 9 文件 → 85 pass / 0 fail（`tests/updater.test.js` 11 项）；`E:\py\python.exe -m unittest discover` → Ran 14 tests OK |
 | 本地构建环境 | `E:\py\python.exe` 存在（Python 3.13.16）、`node --version` = v22.23.2、`node_modules\electron\dist` 存在、`python\dist\studio-core.exe` 存在、`dist\latest.yml` = 1.5.0 |
