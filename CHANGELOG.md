@@ -2,6 +2,20 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [2.0.2] - 2027-01-01
+
+### 新增
+
+- **每次启动自动检查版本并明确提醒**：安装版每次启动后都会在后台自检是否有新版本，并把结果明确提示给用户。
+  - `electron/updater.js`：状态新增 `startup` 标记；`start()` 首次自动检查调用 `check({ manual: false, startup: true })`，周期检查与手动检查保持 `startup: false`；冒烟模拟模式（`STUDIO_UPDATE_MOCK=not-available`）也支持启动自检状态流。
+  - `renderer/app.js`：启动自检未发现新版本时 toast 提示「已是最新版本 vX.Y.Z」；发现新版本沿用顶栏更新胶囊并 toast「发现新版本 vX，点击右上角即可更新」；启动自检失败时以中文提示检查失败；手动检查行为不变。
+  - `tests/updater.test.js` 新增 2 项（共 85 项）：`start()` 自动检查的 `startup` 标记与状态推送、周期/手动检查不标记 `startup`、冒烟模拟 `not-available` 的启动自检流。
+- **项目文案改版**：`README.md` 改为更精简的图示化清单风格（`✨ 特性` 等小标题 + emoji 开头短句），同步更新版本徽章与 2.0.2 下载名。
+
+### 变更
+
+- 版本号升级到 **2.0.2**（按约定从 v2.0.1 起新版本按 v2.0.2、v2.0.3… 顺序递增），打包产物为 `NeteasePlaylistStudio-Setup-2.0.2.exe` 与 `NeteasePlaylistStudio-2.0.2-win-x64.zip`。
+
 ## [2.0.1] - 2027-01-01
 
 ### 新增

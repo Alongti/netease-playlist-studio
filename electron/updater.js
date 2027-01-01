@@ -18,6 +18,7 @@ function createBaseState(version) {
     currentVersion: String(version || ''),
     status: 'idle',
     manual: false,
+    startup: false,
     availableVersion: '',
     releaseName: '',
     releaseNotes: '',
@@ -282,7 +283,7 @@ function createUpdater({ app, send, env = process.env, autoUpdater = null, log =
     });
   }
 
-  async function check({ manual = false } = {}) {
+  async function check({ manual = false, startup = false } = {}) {
     if (!supported) return snapshot();
     if (checkPromise) {
       if (manual && !state.manual) patch({ manual: true });
@@ -292,6 +293,7 @@ function createUpdater({ app, send, env = process.env, autoUpdater = null, log =
     patch({
       status: 'checking',
       manual: Boolean(manual),
+      startup: Boolean(startup),
       error: '',
       lastCheckedAt: 0,
       availableVersion: '',
@@ -386,12 +388,12 @@ function createUpdater({ app, send, env = process.env, autoUpdater = null, log =
   }
 
   function start({ delayMs = 4000, intervalMs = 6 * 60 * 60 * 1000 } = {}) {
-    if (!supported || mockMode || disposed) return;
+    if (!supported || disposed) return;
     if (autoTimer) clearTimeout(autoTimer);
     autoTimer = setTimeout(() => {
       autoTimer = null;
       if (disposed) return;
-      if (state.status === 'idle' || state.status === 'not-available') check({ manual: false }).catch(() => {});
+      if (state.status === 'idle' || state.status === 'not-available') check({ manual: false, startup: true }).catch(() => {});
     }, Math.max(0, Number(delayMs) || 0));
     if (autoTimer && typeof autoTimer.unref === 'function') autoTimer.unref();
     if (intervalMs > 0 && !autoInterval) {

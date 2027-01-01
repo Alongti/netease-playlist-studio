@@ -90,7 +90,7 @@
 
 1. **启用条件**：仅 `app.isPackaged` 且非冒烟模式时启用；开发模式 `reason = 'dev'`、冒烟模式 `reason = 'smoke'`、缺少 electron-updater 时 `reason = 'missing'`，此时所有更新接口只返回 `supported: false` 的状态快照。本地测试可用 `STUDIO_UPDATE_URL` 在冒烟模式下临时覆盖更新源，或直接用 `STUDIO_UPDATE_MOCK=available|downloading|downloaded|not-available|error` 模拟状态流（无需真实安装包）。
 2. **状态机**：`idle → checking → available → downloading → downloaded → installing`，旁路 `not-available / error`。每次变更通过 `send('update:status', snapshot)` 推送给渲染层；快照附带 `canCheck / canDownload / canInstall`，渲染层据此决定胶囊与弹窗按钮。`check()` 去重并发；`download()` 仅在 `available` 或「下载失败但仍有 `availableVersion`」时可触发，重复调用不会重复下载。
-3. **静默检查**：主窗口创建后 `updater.start({ delayMs: 4000 })`，4 秒后检查一次，之后每 6 小时检查一次；仅手动检查失败或发现新版本时才弹提示，自动检查失败保持静默。
+3. **启动自检与周期检查**：主窗口创建后 `updater.start({ delayMs: 4000 })`，4 秒后调用 `check({ manual: false, startup: true })` 做启动自检（状态携带 `startup: true`，之后每 6 小时周期检查 `startup: false`）；渲染层 `handleUpdateTransition` 根据结果提示用户——未发现新版本 toast「已是最新版本 vX」，发现新版本显示顶栏更新胶囊并 toast 提示，启动自检失败 toast 中文错误；手动检查沿用原有提示。
 4. **手动流程**：`autoDownload = false`、`autoInstallOnAppQuit = true`、`allowPrerelease = false`；发现新版本只弹出更新说明（`normalizeReleaseNotes` 清洗 HTML、截断到 1200 字），用户点「下载更新」后才调用 `downloadUpdate()`；下载进度经 `sanitizeProgress` 清理后推送；下载完成后由用户点「立即重启并安装」调用 `quitAndInstall(true, true)`，否则下次退出应用时自动安装。底层错误经 `friendlyUpdateError` 转为中文提示（404 未发布 / 网络 / 校验失败等）。
 5. **更新源与产物**：`electron-builder.yml` 配置 `publish: { provider: generic, url: https://github.com/Alongti/netease-playlist-studio/releases/latest/download }`，打包时生成 `latest.yml` 与安装包 `.blockmap`，发布工作流把 `dist/latest.yml`、`dist/*.blockmap` 一并上传到 GitHub Release；应用读取 `latest.yml` 校验 sha512 后下载安装包。
 

@@ -262,6 +262,47 @@ test('冒烟测试的模拟更新模式（available）驱动完整下载与安�
   updater.dispose();
 });
 
+test('每次启动自动检查版本：startup 标记随状态推送，not-available 时可供渲染层提醒', async () => {
+  const { updater, fake, sent } = make({});
+  fake.checkImpl = async () => {
+    fake.emit('update-not-available', { version: '1.5.0' });
+    return { updateInfo: { version: '1.5.0' } };
+  };
+  updater.start({ delayMs: 5, intervalMs: 0 });
+  await new Promise((r) => setTimeout(r, 40));
+  const st = updater.snapshot();
+  assert.equal(fake.checkCalls, 1);
+  assert.equal(st.status, 'not-available');
+  assert.equal(st.startup, true);
+  assert.equal(st.manual, false);
+  assert.ok(st.lastCheckedAt > 0);
+  assert.ok(sent.some((e) => e.channel === 'update:status' && e.payload.status === 'checking' && e.payload.startup === true));
+  assert.ok(sent.some((e) => e.channel === 'update:status' && e.payload.status === 'not-available' && e.payload.startup === true));
+  updater.dispose();
+});
+
+test('周期/手动检查不标记 startup；冒烟模拟 not-available 也走启动自检状态流', async () => {
+  const { updater, fake } = make({});
+  fake.checkImpl = async () => {
+    fake.emit('update-not-available', { version: '1.5.0' });
+    return { updateInfo: { version: '1.5.0' } };
+  };
+  await updater.check({ manual: false });
+  assert.equal(updater.snapshot().startup, false);
+  await updater.check({ manual: true });
+  assert.equal(updater.snapshot().startup, false);
+  updater.dispose();
+
+  const mock = make({ isPackaged: false, env: { STUDIO_SMOKE: '1', STUDIO_UPDATE_MOCK: 'not-available' } });
+  mock.updater.start({ delayMs: 5, intervalMs: 0 });
+  await new Promise((r) => setTimeout(r, 320));
+  const st = mock.updater.snapshot();
+  assert.equal(st.status, 'not-available');
+  assert.equal(st.startup, true);
+  assert.equal(st.manual, false);
+  mock.updater.dispose();
+});
+
 test('createBaseState 返回独立的进度对象', () => {
   const a = createBaseState('1.5.0');
   const b = createBaseState('1.5.0');

@@ -2523,11 +2523,16 @@ function handleUpdateTransition(prev, st) {
         state.update.modal = '';
         toast(st.error || '更新失败', 'err');
       }
-    } else if (st.manual) {
+    } else if (st.manual || st.startup) {
       toast(st.error || '更新失败', 'err');
     }
-  } else if (st.status === 'not-available' && st.manual && state.update.modal === '') {
-    // 手动检查的结果也会由 manualCheckUpdate 提示；这里仅作兜底
+  } else if (st.status === 'not-available') {
+    if (st.manual) {
+      // 手动检查的结果由 manualCheckUpdate 提示；这里不重复
+    } else if (st.startup && prevStatus === 'checking' && state.update.modal === '') {
+      // 每次启动自检：没有新版本时也明确提醒一次
+      toast(`已是最新版本 v${st.currentVersion}`, 'ok');
+    }
   }
 }
 
