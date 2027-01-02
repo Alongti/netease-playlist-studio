@@ -20,7 +20,7 @@ function tmpDir(prefix) {
 
 /* ---------------- 平台元数据与主题 ---------------- */
 
-test('平台列表覆盖网易云 / 本地 / QQ 音乐 / 酷狗 / 酷我 / 汽水，并区分已接入与预留', () => {
+test('平台列表覆盖网易云 / 本地 / QQ 音乐 / 酷狗 / 酷我 / 汽水，匿名适配器平台与内置平台一致', () => {
   const list = platforms.listPlatforms();
   const ids = list.map((p) => p.id);
   for (const id of ['netease', 'local', 'qq', 'kugou', 'kuwo', 'soda']) assert.ok(ids.includes(id), id);
@@ -30,17 +30,27 @@ test('平台列表覆盖网易云 / 本地 / QQ 音乐 / 酷狗 / 酷我 / 汽�
   assert.equal(byId.local.status, 'ready');
   assert.equal(byId.local.loginMode, 'none');
 
-  // QQ / 酷狗 / 酷我：匿名部分能力接入；汽水：仍为预留
-  const partial = ['qq', 'kugou', 'kuwo'];
+  // QQ / 酷狗 / 酷我 / 汽水：匿名部分或完整能力接入（汽水自 2027-01-02 起从预留推进为匿名可用）
+  const partial = ['qq', 'kugou', 'kuwo', 'soda'];
   for (const id of partial) {
     assert.equal(byId[id].status, 'ready');
     assert.equal(byId[id].loginMode, 'none');
     assert.equal(byId[id].adapter, true);
     assert.ok(byId[id].color.startsWith('#'));
+    assert.ok(byId[id].features.length > 0);
+    assert.ok(byId[id].note.length > 0);
   }
-  assert.equal(byId.soda.status, 'reserved');
-  assert.equal(byId.soda.loginMode, 'reserved');
-  assert.equal(byId.soda.adapter, false);
+  assert.equal(byId.soda.capabilities.search, true);
+  assert.equal(byId.soda.capabilities.songUrl, true);
+  assert.equal(byId.soda.capabilities.lyric, true);
+  assert.equal(byId.soda.capabilities.login, false);
+  assert.equal(byId.soda.capabilities.playlist, false);
+  // 汽水音乐特殊性告知策略：完整使用需登录官方账号，当前应用暂不提供汽水登录
+  assert.match(byId.soda.note, /完整使用需登录官方账号/);
+  assert.match(byId.soda.note, /暂不提供汽水登录/);
+  assert.match(byId.soda.notice, /因汽水音乐平台特殊性/);
+  assert.match(byId.soda.notice, /匿名仅支持搜索、歌曲详情、歌词与免费曲目播放/);
+  assert.ok(byId.soda.features.some((f) => f.includes('登录汽水官方账号')));
 
   // 元数据能力矩阵与适配器注册表一致
   for (const p of list) {

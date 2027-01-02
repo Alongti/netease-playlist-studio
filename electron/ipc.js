@@ -215,7 +215,7 @@ function registerIpc({ store, getApiPort, getWindow, updater }) {
         ...res,
         platform,
         quality: res.quality || 'standard',
-        qualityLabel: res.quality === 'standard' ? '标准音质' : String(res.quality || '在线音质'),
+        qualityLabel: res.qualityLabel || (res.quality === 'standard' ? '标准音质' : String(res.quality || '在线音质')),
         br: Number(res.br) || 0,
       };
     }

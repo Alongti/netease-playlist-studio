@@ -5,10 +5,10 @@
 >
 > - 仓库路径：`D:\DSH-DB\netease-playlist-studio`
 > - 远端：`origin https://github.com/Alongti/netease-playlist-studio.git`
-> - 当前分支 / HEAD：`main` @ `9269755`（v2.0.3 发布后本地增量：`3af2dc0` R-027 更新暂停与重下 → `82e8a3a` R-026 歌曲详情播放器 → `9269755` R-028 平台匿名适配器，**未 push、未打 tag、未发布**，见 §11）。此前：`d0420f0` = v2.0.3；tag `v2.0.1` = `1ddc7b9`；UI 增量 `e3b04fa`
-> - 当前版本：`package.json` = `2.0.3`（未升版本），`python/studio_core.py` `VERSION = "2.0.3"`，`renderer/index.html` 页脚 v2.0.3，README 徽章 / 下载名 2.0.3
-> - 最后核对：2027-01-01（UTC+8），Node 测试 **113/113** 通过（12 文件），Python 测试 14/14 通过
-> - 上次更新：2027-01-01（R-026 歌曲详情播放器 + R-027 更新暂停/重新下载 + R-028 QQ/酷狗/酷我匿名适配器 + R-008 真实样本核查，见 §11）
+> - 当前分支 / HEAD：`main` @ `729b14b`（v2.0.4 已发布；其后本地增量：`c8bc10e` 汽水音乐匿名适配器 → `b0f66a3` 汽水文档 → `729b14b` 汽水特殊性告知（用户指示）+ 本次文档提交，**未 push、未打 tag、未发布**，见 §11）。此前：`7b27199` = v2.0.4；`ec7f28f` docs（R-026/R-027/R-028/R-008）；`3af2dc0` R-027 → `82e8a3a` R-026 → `9269755` R-028；`d0420f0` = v2.0.3；tag `v2.0.1` = `1ddc7b9`；UI 增量 `e3b04fa`
+> - 当前版本：`package.json` = `2.0.4`（未升版本），`python/studio_core.py` `VERSION = "2.0.4"`，`renderer/index.html` 页脚 v2.0.4，README 徽章 / 下载名 2.0.4
+> - 最后核对：2027-01-02（UTC+8），Node 测试 **119/119** 通过（12 文件），Python 测试 14/14 通过
+> - 上次更新：2027-01-02（汽水音乐 soda 从 `reserved` 推进为匿名可用：搜索 / 详情 / 歌词 / 明文播放 + 单元测试 + 隐藏冒烟 + 文档，见 §11）
 
 ---
 
@@ -68,10 +68,10 @@
 | `qq` | QQ 音乐 | `ready` + `adapter: true`（匿名 搜索/详情/歌词；播放需登录） | 匿名（`none`，暂不支持登录） | QQ 绿 |
 | `kugou` | 酷狗音乐 | `ready` + `adapter: true`（匿名 搜索） | 匿名（`none`） | 酷狗蓝 |
 | `kuwo` | 酷我音乐 | `ready` + `adapter: true`（匿名 搜索/标准码流试听） | 匿名（`none`） | 酷我橙 |
-| `soda` | 汽水音乐 | `reserved`（预留，`adapter: false`） | 预留 | 汽水紫 |
+| `soda` | 汽水音乐 | `ready` + `adapter: true`（匿名 搜索/详情/歌词/明文播放；会员曲目仅官方 30/60 秒试听片段，CENC 加密流不解密） | 匿名（`none`） | 汽水紫 |
 
 - 主题：`跟随平台 / 统一配色 / 自定义主色与强调色`，持久化到 `studio-config.json` 的 `theme` 字段，渲染层用 `html[data-platform]` + CSS 变量驱动。
-- 第三方平台（R-028 起）：`electron/adapters/*` + `electron/platform-adapters.js`，**只发固定匿名请求（不带 Cookie / 不登录 / 不绕过付费）**；实际可用能力看 `platforms.js` 的 `capabilities`，探测记录见 `docs/NETWORK_PROBE.md`。汽水音乐仍为纯预留，不发请求。
+- 第三方平台（R-028 起）：`electron/adapters/*` + `electron/platform-adapters.js`，**只发固定匿名请求（不带 Cookie / 不登录 / 不绕过付费）**；实际可用能力看 `platforms.js` 的 `capabilities`，探测记录见 `docs/NETWORK_PROBE.md`。汽水音乐自 2027-01-02 起已接入匿名适配器（车机公开协议匿名搜索 + Web `seo_track` 详情 / 歌词 / 明文 m4a），不再预留。
 - 自有账号体系（`electron/account.js`、`account:*` 通道）为预留接口，`register/login` 返回 501，当前不联网。
 
 ### 1.3 功能页面（共 10 个标签页，`renderer/index.html` 的 `[data-tab]`）
@@ -80,7 +80,7 @@
 |---|---|---|
 | `distill` | 风格蒸馏（默认落地页） | 长期风格长歌单：蒸馏进度 / 里程碑 / 历史 5 份 / 存为网易云歌单 |
 | `daily` | 每日推荐 · 听歌蒸馏 | 每天 20 首、内置 `<audio>` 计时、总结与跳过原因反馈 |
-| `library` | 音乐库 | 本地曲库（含全部加密格式）+ 在线搜索试听（当前平台为 QQ 音乐 / 酷狗 / 酷我 时走对应平台匿名接口）+ 同步歌词 |
+| `library` | 音乐库 | 本地曲库（含全部加密格式）+ 在线搜索试听（当前平台为 QQ 音乐 / 酷狗 / 酷我 / 汽水音乐 时走对应平台匿名接口）+ 同步歌词 |
 | `platforms` | 平台与外观 | 6 平台切换 / 登录 / 配色方案 / 已接入匿名能力说明（`查看已接入能力`）/ 预留账号体系说明 |
 | `refactor` | 解析与重构 | 歌单解析、语种×年代等 5 种分组、Markdown/CSV/JSON 报告、一键新建歌单 |
 | `classify` | 曲风标签筛选 | 歌曲百科曲风/标签/语种/BPM/年份/能量/氛围筛选与导出 |
@@ -239,7 +239,7 @@ netease-playlist-studio/
 ├─ renderer/                  原生 HTML/CSS/JS（app.js ≈155KB、index.html ≈47KB 含 CSP、styles.css ≈54KB）
 ├─ python/                    本地计算核心（studio_core.py / refactor.py / sequence.py / references/）
 ├─ scripts/                   build-core.mjs（PyInstaller 打包）、make-icon.py（Pillow 生成图标）、find-encrypted-samples.js（只读扫描真实加密样本，R-008）
-├─ tests/                     Node 12 个测试文件（113 项）+ Python 2 个测试文件（14 项）
+├─ tests/                     Node 12 个测试文件（119 项）+ Python 2 个测试文件（14 项）
 ├─ docs/                      ARCHITECTURE.md、PRIVACY.md、NETWORK_PROBE.md（R-028 平台接口匿名探测记录）、screenshot-*.png、PROJECT_LOG.md（本文件）
 ├─ .github/workflows/         ci.yml（测试 + 语法检查）、release.yml（tag v* 发布）
 ├─ build/                     （未跟踪）图标源图、历史打包日志、冒烟夹具/结果/截图
@@ -260,7 +260,7 @@ netease-playlist-studio/
 | `store.js` | `Store` 类 + `normalizeRecommend, normalizeDistill, normalizePlatforms, normalizeLocal`；属性 `cookie/profile/platforms/theme/local/daily/recommend/distill`，方法 `setSession/clearSession/setPlatform/setPlatformSession/getPlatformSession/setTheme/setLocal/setDaily/setRecommend/setDistill/save` 等 |
 | `platforms.js` | `PLATFORMS, THEME_MODES, isPlatformId, normalizePlatformId, getPlatform, listPlatforms, normalizeCustomColors, normalizeTheme, resolveThemePlatform, isHexColor`（每平台含 `adapter / capabilities`） |
 | `platform-adapters.js` | `AdapterError, ADAPTER_DEFS, CAPABILITY_KEYS, createPlatformAdapters, platformCapabilities, registerPlatformAdapterIpc` |
-| `adapters/*.js` | `http.js`（可注入 fetch、超时、UA/Referer、JSON/JSONP 解析、错误归一化）；`qq.js / kugou.js / kuwo.js / soda.js`（`{ id, name, capabilities, search, songDetail, songUrl, lyric, playlist }`） |
+| `adapters/*.js` | `http.js`（可注入 fetch、超时、UA/Referer、可合并自定义匿名协议头且丢弃 Cookie / Set-Cookie、JSON/JSONP 解析、错误归一化）；`qq.js / kugou.js / kuwo.js`（搜索 / 详情 / 歌词 / 播放链接匿名适配）；`soda.js`（匿名车机 LunaOpenSDK 搜索 + Web `seo_track` 详情 / 歌词 / 明文 m4a；导出 `createSodaAdapter, CAPABILITIES, coverUrlFrom, parseSodaLyric, estimateDurationMs, isEncryptedEntry, isAllowedMediaUrl`；`{ id, name, capabilities, search, songDetail, songUrl, lyric, playlist }`） |
 | `lyrics.js` | `parseLrc, buildLyricBundle` |
 | `local-library.js` | `AUDIO_EXTS, fileId, parseFileName, parseId3v2, parseId3v1, parseFlac, extractTags, extractDecryptedTags, listAudioFiles, lyricsPathFor, readLyrics, coverExtFor, scanFolders` |
 | `audio-tags.js` | `sniffFormat, sniffImageMime, parseFlacPicture, parseVorbisCommentBlock, parseOggTags, parseMp4Tags, parseWavInfo, flacDurationMs, wavDurationMs` |
@@ -299,7 +299,7 @@ netease-playlist-studio/
 | `tests/recommend.test.js` | 20 | 播放分类、画像、正负反馈、打分、多样性、跳过原因、总结、有效会话、里程碑、配置校验、Store 持久化 |
 | `tests/updater.test.js` | 16 | 更新说明清洗、中文错误映射、进度清理、支持判定、状态流、并发去重、失败重试、模拟模式；v2.0.2 新增 2 项 `startup` 标记；R-027 新增 5 项：下载中暂停（令牌取消 → `paused` 保留进度、取消错误不降级为 `error`）、`redownload()` 新令牌 / 进度归 0 / `downloaded` 拒绝、error + availableVersion 重下、mock `paused` 全流程 |
 | `tests/platforms.test.js` | 15 | 平台元数据与 `adapter / capabilities` 能力矩阵、主题规范化、LRC、ID3v2/v1/FLAC、本地扫描、Store 迁移/隔离/持久化、音质、账号预留 |
-| `tests/platform-adapters.test.js` | 13 | R-028：QQ / 酷狗 / 酷我 / 汽水适配器（假 fetch 夹具）搜索 / 详情 / 歌词 / 播放链接解析与中文降级、超时与网络错误归一化、请求头不含 Cookie、能力矩阵与 `platforms.js` 一致、IPC 转发与未知平台拒绝、preload 白名单与 `ipc.js` 接线断言 |
+| `tests/platform-adapters.test.js` | 19 | R-028：QQ / 酷狗 / 酷我 / 汽水适配器（假 fetch 夹具）搜索 / 详情 / 歌词 / 播放链接解析与中文降级、超时与网络错误归一化、请求头不含 Cookie、能力矩阵与 `platforms.js` 一致、IPC 转发与未知平台拒绝、preload 白名单与 `ipc.js` 接线断言；2027-01-02 汽水新增 7 项：匿名令牌 + 车机搜索归一化与请求头、`seo_track` 详情与逐字 KRC 转标准 LRC、`songUrl` 明文优选 / 会员试听片段标记 / CENC 加密档位跳过与降级 / 非法域名过滤、`client_token` 失效码刷新并只重试一次、参数校验与歌单 501、`http.js` 自定义头合并但丢弃 Cookie、渲染层汽水接线文本断言 |
 | `tests/player-detail.test.js` | 7 | R-026：`normalizeDetailSong` 详情归一化（计数缺失 `null`、`liked` 三态、不带出 Cookie）、`likePermission` 只读降级、5 个 `player:*` 通道的 preload 白名单与主进程注册 |
 | `tests/find-samples.test.js` | 3 | R-008 配套：`scripts/find-encrypted-samples.js` 的扩展名 → 解码器族映射、只读扫描与统计（不复制 / 不改动样本）、参数解析 |
 | `tests/ncm.test.js` | 6 | NCM 夹具解密、流式/分段一致、扫描入库、Store 字段、损坏兜底 |
@@ -318,7 +318,7 @@ netease-playlist-studio/
 ```powershell
 cd D:\DSH-DB\netease-playlist-studio
 
-# Node：12 个文件，共 113 项（package.json 的 npm test 即此命令）
+# Node：12 个文件，共 119 项（package.json 的 npm test 即此命令）
 npm test
 
 # Python：14 项（test_python_core.py 3 + test_sequence.py 11）
@@ -326,7 +326,7 @@ npm test
 # 若 PATH 中 python 即 3.9+ 也可直接：python -m unittest discover -s tests -p "test_*.py"
 ```
 
-- 2027-01-01 实测：Node v22.23.2 → `# tests 113 / # pass 113 / # fail 0`（R-026 / R-027 / R-028 新增 28 项后；v2.0.2 时为 85）；`E:\py\python.exe`（Python 3.13.16）→ `Ran 14 tests … OK`。
+- 2027-01-02 实测：Node v22.23.2 → `# tests 119 / # pass 119 / # fail 0`（2027-01-01 为 113，本次汽水净增 6 项：platform-adapters 13 → 19）；`E:\py\python.exe`（Python 3.13.16）→ `Ran 14 tests … OK`。
 - CI（`.github/workflows/ci.yml`）在 `push main` / PR 时于 `windows-latest` 跑同样两组测试，并 `node --check` 检查 `electron/main.js`、`ipc.js`、`netease.js`、`sequence.js`、`preload.js`、`renderer/app.js`。
 
 ### 5.2 环境变量（冒烟与测试专用）
@@ -523,7 +523,7 @@ npx electron-builder --win nsis zip
 4. **XM**：`FileTypeMap` 仅 WAV / FLAC / MP3 / A4M。
 5. **TM**：仅 `.tm0/.tm2/.tm3/.tm6`，按固定 8 字节 `ftyp` 头替换得到 M4A。
 6. **真实版权样本未端到端验证**（R-008，2027-01-01 复核仍缺样本）：全部解码器正确性由自造加密夹具 + 单元测试 + 隐藏窗口冒烟（KWM 真实 WAV 流播）覆盖；2027-01-01 用只读扫描（`scripts/find-encrypted-samples.js` + PowerShell 全盘定向扫描）确认本机 `build/`、用户 Music / Downloads / Desktop / Documents、`D:\QQMusic`、`D:\Netease`、`D:\迅雷下载`、`D:\BaiduNetdiskDownload` 等目录只有自造夹具（`build/smoke-210-music`、`build/smoke-220-music`），**没有任何真实付费下载文件**，因此 R-008 仍保持待办。
-7. **第三方平台（R-028 起部分接入）**：QQ 音乐 = 匿名搜索 / 歌曲详情 / 歌词可用，播放链接需登录或会员（`u.y.qq.com/musicu.fcg` 匿名 `purl` 为空 → 401 中文降级）；酷狗 = 仅匿名搜索可用（`wwwapi.kugou.com/yy/getdata` 匿名 err_code 30020 / play_url 空 → 403；歌词正文下载端点匿名不可用 → 502）；酷我 = 匿名搜索 + 标准码流试听可用（`antiserver.kuwo.cn/anti.s`），歌词接口需 csrf / Cookie 受限 → 502；汽水音乐 = 无可用匿名接口（抖音系需 X-Bogus / a_bogus / msToken 签名与登录，403 ArgusSecurityPlugin 风控），保持 `reserved`。适配器**不携带 Cookie、不做登录、不绕过付费 / DRM**；详情页对适配器平台只给降级占位，红心 / 评论等仅网易云可用。详见 `docs/NETWORK_PROBE.md`。
+7. **第三方平台（R-028 起部分接入）**：QQ 音乐 = 匿名搜索 / 歌曲详情 / 歌词可用，播放链接需登录或会员（`u.y.qq.com/musicu.fcg` 匿名 `purl` 为空 → 401 中文降级）；酷狗 = 仅匿名搜索可用（`wwwapi.kugou.com/yy/getdata` 匿名 err_code 30020 / play_url 空 → 403；歌词正文下载端点匿名不可用 → 502）；酷我 = 匿名搜索 + 标准码流试听可用（`antiserver.kuwo.cn/anti.s`），歌词接口需 csrf / Cookie 受限 → 502；汽水音乐（2027-01-02 起）= 匿名搜索（车机 LunaOpenSDK 公开协议匿名 `client_token` → `open.douyin.com/api/luna/v1/platform/search/`）、歌曲详情 / 歌词（逐字 KRC 转标准 LRC）/ 播放链接（Web `beta-luna.douyin.com/luna/h5/seo_track` 下发的明文 m4a）可用；免费曲目整曲匿名可播，会员曲目仅官方 30 / 60 秒试听片段（适配器按 `video_meta` 推算时长自动标 `trial`），车机协议里的 CENC-AES-CTR 加密档位一律跳过不解密；Web PC `/luna/pc/search/track` 等端点需 App 级签名（`x-helios` / `x-medusa`）匿名不可用，会员整曲不接入；歌单浏览暂未接入（`playlist: false`），不登录（`login: false`）。适配器**不携带 Cookie、不做登录、不绕过付费 / DRM**；详情页对适配器平台只给降级占位，红心 / 评论等仅网易云可用。详见 `docs/NETWORK_PROBE.md`。
 8. **歌曲详情页（R-026）限制**：红心写操作（weapi `/radio/like`）只实现了链路、**未在真实登录态实测**（当前环境匿名无 Cookie），失败会 toast 并回滚；`/simi/song` 匿名返回空（需登录），界面显示「暂无相似推荐」；`shareCount` 无可用接口固定为 `null` 显示「—」；`/song/detail` 本身不含红心 / 评论数，分别取自 `/song/red/count` 与 `/comment/music` 的 `total`；本地曲目无红心 / 评论数据（不伪造）。
 9. **自有账号体系**：`account:status/register/login/logout/sync` 仅预留描述，`register/login` 返回 501，当前不联网。
 10. **自动更新**：仅安装版（`isPackaged`）启用；开发模式、打包冒烟模式、免安装 zip 不启用；依赖 Release 中的 `latest.yml` 与 `blockmap`；取消下载后**不能断点续传**（重新下载 = 新连接从头下载）。
@@ -535,18 +535,18 @@ npx electron-builder --win nsis zip
 - [ ] **（发布前必做）** 为 v2.0.x 重新执行本地或 CI 打包，替换 `dist/` 中仍为 1.5.0 的旧产物与 `latest.yml`；不要直接复用旧 `studio-core.exe`（`python/dist` 7.6 MB 与安装目录 9.27 MB 版本不一致，重新 `build:core`）。
 - [x] **文档同步**（R-011，2027-01-01 已由主代理修正）：`docs/ARCHITECTURE.md` §4.1 的旧称 `serveNcmTrack` 已更正为 `serveEncryptedTrack`（实际 v2.0.1 起即为通用解密协议处理器）。
 - [ ] **版本号遗留**：仓库保留旧 tag `v2.1.0`（指向 `ad8fd6c`，内容落后于 `v2.0.1`）；已按用户新规从 **v2.0.2** 起顺序递增（v2.0.2 → v2.0.3…），发布前核对 `git describe` 与 `package.json`，避免误用旧 tag。
-- [ ] **v2.0.3 之后增量未发版（须经用户明确同意）**：`d0420f0` 为已发布的 v2.0.3；其后本地提交 `3af2dc0`（R-027）/ `82e8a3a`（R-026）/ `9269755`（R-028）+ 本次文档提交**未 push、未升版本号、未打 tag、未发布**。要上线须先升版本号（如 v2.0.4）再按 §7.4 打包发布。
+- [ ] **v2.0.3 之后增量未发版（须经用户明确同意）**：`d0420f0` 为已发布的 v2.0.3；`7b27199` 为已发布的 v2.0.4（含 `3af2dc0` R-027 / `82e8a3a` R-026 / `9269755` R-028 与文档 `ec7f28f`）；其后本地提交 `c8bc10e`（汽水音乐匿名适配器）+ 本次文档提交**未 push、未升版本号（仍 2.0.4）、未打 tag、未发布**。要上线须先升版本号（如 v2.0.5）再按 §7.4 打包发布。
 - [ ] **真实样本端到端验证**（R-008，仍待真实样本）：2027-01-01 核查结果 —— 本机无任何真实付费下载的加密音频样本（详见 §9.1 第 6 条），因此保持待办。**复测步骤**（仅本机、样本不入库）：
   1. 把少量真实样本放到任意目录（如 `D:\samples`），先只读确认：`node scripts/find-encrypted-samples.js D:\samples`（只列文件名 / 扩展名 / 大小，不复制不上传）；
   2. 隐藏窗口冒烟：`STUDIO_SMOKE=1`、`STUDIO_USER_DATA=build\smoke-xxx-userdata`（隔离）、`STUDIO_UPDATE_MOCK=not-available`，用 `STUDIO_SMOKE_EVAL` 依次调用 `local:scan`（传样本目录，断言返回的 `encrypted / format / title / durationMs`）、`player:url`（断言 `qualityLabel` 形如 `KWM 解码 · FLAC`、`decoded: true`）、加载 `<audio>` 并设置 `currentTime` 验证 `loadedmetadata` / `seeked` 事件（可用 `build/smoke-220-eval.js` 的写法参考）；`errors` 必须为 0；
   3. 每族（ncm / qmc / kgm / kwm / xm / tm）各 1–2 个文件即可，结果记回本文件 §11，不提交样本文件。
 - [ ] **红心写操作登录态回归（R-026）**：weapi `/radio/like` 链路已实现并带失败回滚，但当前环境匿名无 Cookie 未实测；用户扫码登录后请在详情页点一次红心确认状态与数量刷新（如接口已变需按新版 NeteaseCloudMusicApi 调整）。
-- [ ] **第三方平台能力增强（R-028 后续）**：QQ 播放链接（需登录）、酷狗播放 / 歌词（需登录或签名）、酷我歌词（需 csrf / Cookie）与汽水音乐（需 X-Bogus / a_bogus 签名与登录）当前均不做绕过；若官方开放公开接口或用户提供合规方案再评估。
+- [ ] **第三方平台能力增强（R-028 后续）**：QQ 播放链接（需登录）、酷狗播放 / 歌词（需登录或签名）、酷我歌词（需 csrf / Cookie）当前均不做绕过；汽水音乐剩余受限项 = 会员整曲（需 App 原生签名 `x-helios` / `x-medusa` + 登录态，且 Web 端点对会员曲目只下发官方试听片段）、歌单浏览与登录（未接入，`playlist / login = false`）；若官方开放公开接口或用户提供合规方案再评估，评估过的「导入 Cookie / 抖音扫码」方案因需保存用户凭据与签名链路复杂，本次未落地。
 - [ ] **QMC 增强（可选，视需求）**：双层 `EncV2` EKey 与 `STag` 尾部支持（STag 需联网取密钥，与当前「解码器不联网」安全承诺冲突，若要实现须先与用户确认并更新 `SECURITY.md` / `PRIVACY.md`）。
 - [ ] **依赖可复现性**：`package-lock.json` 被忽略、`electron-updater` 为 `^` 范围；如出现构建漂移可考虑锁定或重新纳入 lock 文件（需用户同意）。
 - [ ] **冒烟夹具与脚本收编**：`build/` 中 `make-smoke-220-fixtures.js`、`smoke-220-eval.js` 等目前未跟踪；若希望长期复用可移入 `scripts/` 或 `tests/` 并纳入版本管理（需用户同意）。
 - [ ] **工作区清理**：确认 `NeteasePlaylistStudio/`（本机安装目录）不属于仓库；发布前避免误提交。
-- [ ] 其余未发现阻塞问题；当前 Node **113** + Python **14** 项测试全部通过（2027-01-01 实测）。
+- [ ] 其余未发现阻塞问题；当前 Node **119** + Python **14** 项测试全部通过（2027-01-02 实测）。
 
 ---
 
@@ -643,6 +643,24 @@ npx electron-builder --win nsis zip
 - **验证**：`npm test` **113/113** 通过（12 文件：util 6 / sequence 5 / recommend 20 / updater 16 / platforms 15 / platform-adapters 13 / ncm 6 / qmc 8 / other-decoders 6 / decoders 8 / player-detail 7 / find-samples 3）；Python `unittest` 14/14 通过；隐藏窗口冒烟 `STUDIO_SMOKE=1` + `STUDIO_USER_DATA=build\smoke-240-userdata` + `STUDIO_UPDATE_MOCK=paused` + `STUDIO_SMOKE_TAB=platforms`：exit 0、`errors=[]`、顶栏胶囊「已暂停 42%」（class `update-pill paused`）、6 张平台卡片正确（QQ / 酷狗 / 酷我 显示「已接入 · 匿名能力」，汽水「接口预留」）、`platform:adapterInfo` 返回 4 个适配器、实时匿名 `platform:search` 酷我返回结果、QQ 返回 600 条结果、`#detail-overlay` 存在且默认隐藏；截图 `build/smoke-240.png`、报告 `build/smoke-240.json`（均未跟踪、不提交）。R-026 另有隐藏窗口冒烟截图 `build/smoke-230-detail.png`、`errors=[]`。
 - **已知限制 / 后续**：见 §9.1 第 6–12 条与 §9.2 新增待办。
 - **发布状态**：**未 push、未打 tag、未触发 Release、未升版本号**；`docs/REQUIREMENTS_BACKLOG.md` 由零碎需求记录员维护（R-008 / R-011 / R-017 / R-026 / R-027 / R-028 的状态更新由记录员完成，本次未改台账）。
+
+### 2027-01-02 · 汽水音乐（soda）推进为匿名可用：搜索 / 详情 / 歌词 / 明文播放（**未 push、未升版本号、未发版**）
+
+- **提交**：`c8bc10e` platform: 汽水音乐接入匿名适配器（搜索/详情/歌词/明文播放，会员曲目仅官方试听片段） → 本次 docs 提交（`docs/NETWORK_PROBE.md` / `CHANGELOG.md` [未发布] / `README.md` / `docs/ARCHITECTURE.md` / `docs/PRIVACY.md` / `SECURITY.md` / `THIRD_PARTY_NOTICES.md` / `docs/PROJECT_LOG.md`）。版本号保持 **2.0.4**；`docs/REQUIREMENTS_BACKLOG.md` 仍由零碎需求记录员维护，本次未改台账。
+- **调研（2027-01-02，全程匿名实测；脚本在 `build/qishui-research/` 未跟踪、不提交）**：参考 npm `qishui-music-api@0.2.1`（MIT，车机 LunaOpenSDK 协议）与 `guohuiyuan/music-lib`（Go，PC/Web 端点）记录的公开端点后实测：
+  - `GET https://open.qishui.com/api/luna/v1/platform/client/token/get/` → 200 `err_no:0`、匿名 `client_token`（22 字符）；
+  - `POST https://open.douyin.com/api/luna/v1/platform/search/`（头 `access-token`）→ 200 `err_no:0`、`result_groups[id=tracks]` 20 条 / `has_more:true`；
+  - `GET https://beta-luna.douyin.com/luna/h5/seo_track?track_id=<id>&device_platform=web` → 200：曲目详情 + 逐字 KRC 歌词（3508 / 6357 字符等）+ `track_player.video_model`（明文 m4a，无 `encrypt_info`、无 CENC 盒子）；
+  - 免费曲目（`limited_free_info: null`）`video_list` 3 档明文（medium 68k / higher 132k / highest 257k），`mvhd` 时长 = 曲目时长（实测 172.9s / 185.4s）；会员曲目（`payType 3` / `limited_free_info` 非空）仅下发 60s / 30s 试听片段（`mvhd` 60.0s / 30.0s）；
+  - 车机协议搜索歌曲的 `player_info.full.video_model_info.video_model.video_list` 四档全部 `encrypt_info{encrypt:true, encryption_method:'cenc-aes-ctr', kid, spade_a}` + `gear_des_key` → **CENC 加密，不做解密**，适配器播放只走 `seo_track` 的明文流；
+  - `api.qishui.com/luna/pc/search/track`、`/luna/pc/track_v2`（`device_platform=web`）返回 200 空 body（需 `x-helios` / `x-medusa` 签名）；`/luna/pc/search/playlist`、`/luna/pc/playlist/detail` 匿名可读歌单但曲目无播放信息、未接界面；`/luna/pc/charts` 404；未知车机路径 200 空响应。
+- **实现**：`electron/adapters/soda.js` 重写为可用匿名适配器（`CAPABILITIES = { search: true, songDetail: true, songUrl: true, lyric: true, playlist: false, login: false }`）：内存缓存匿名 `client_token`（失效错误码 `28001003 / 28001007 / 28001008 / 10007` 自动刷新并最多重试一次）；`carCall` 车机搜索；`fetchSeoTrack`（无签名）；逐字 KRC → 标准 LRC（`parseSodaLyric`）；封面 `coverUrlFrom` 拼 `https://p3-luna.douyinpic.com/img/<uri>~<template_prefix>-resize:960:960.png`；`songUrl` 仅接受 https + 字节 CDN 域名白名单的明文档位（跳过任何带 `encrypt_info` 的档位，无明文则 403 中文降级），按码率从高到低选档，按 `video_meta.size / bitrate` 推算时长、短于曲目 85% 判为 `trial` 并附 `trialMessage`（会员曲目官方试听片段）；`playlist()` 501 降级。`electron/adapters/http.js` 支持 `opts.headers` 合并（可覆盖 UA / 附带匿名协议头），但 `Cookie / Set-Cookie` 头一律丢弃。
+- **接线**：`electron/platforms.js` 汽水 → `status: 'ready'`、`loginMode: 'none'`、`adapter: true`、能力矩阵更新、新 `features / note`；`electron/ipc.js` `player:url` 优先采用适配器返回的 `qualityLabel`；`renderer/app.js` `ADAPTER_PLATFORM_IDS` 加入 `'soda'`（设为当前平台后音乐库在线搜索走 `platform:search`）、歌词来源名「汽水音乐歌词」、`r.trialMessage` toast 文案；`renderer/index.html` 平台页 hero 文案同步「汽水音乐已接入匿名搜索 / 歌曲详情 / 歌词 / 播放（免费曲目整曲，会员曲目仅官方试听片段）」。
+- **登录态评估（③）**：没有落地「导入汽水 Cookie」或扫码登录。原因：① 会员整曲 / 需登录端点依赖 App 原生安全组件逐请求生成的 `x-helios` / `x-medusa` 签名，即使有 Cookie 也无法在没有官方客户端的环境复现（`guohuiyuan/music-lib` 亦要求外部签名器）；② 车机协议账号态需 ticket-guard P-256 签名与抖音 OAuth 二维码多步流程，复杂且要保存用户凭据。当前方案不保存任何凭据、不引入新风险面；若后续用户明确要求登录态，建议单独评估（至少需用户知情同意、凭据仅本机 store 保存并脱敏展示、不进日志）。
+- **验证**：`npm test` **119/119** 通过（12 文件：util 6 / sequence 5 / recommend 20 / updater 16 / platforms 15 / platform-adapters 19 / ncm 6 / qmc 8 / other-decoders 6 / decoders 8 / player-detail 7 / find-samples 3）；Python `unittest` 14/14 通过；`node --check` 检查修改的 `renderer/app.js`、`electron/adapters/soda.js`、`http.js`、`ipc.js`、`platforms.js` 通过；适配器实网自测（`build/qishui-research/live-adapter.cjs`，只打印摘要与主机名）：搜索「晴天 周杰伦」返回 5 条、详情 / 封面 HEAD 200 `image/png`、歌词 16 行（`[00:16.98]雨下了一整夜`）、免费曲 `songUrl` 206 `audio/mp4` `ftypM4A` 非试听、会员曲 `trial: true`、非法 ID 400 / 不存在 404 / 歌单 501。隐藏窗口冒烟（`STUDIO_SMOKE=1` + `STUDIO_USER_DATA=build\smoke-250-userdata` + `STUDIO_UPDATE_MOCK=not-available`，`build/smoke-250-eval.js`）：exit 0、`errors=[]`、6 张平台卡片、汽水卡片「已接入 · 匿名能力」、`platform:adapterInfo` 汽水 4 项 true / 2 项 false、实时 `platform:search` 汽水返回 5 条、`platform:songDetail` / `player:url`（`qualityLabel: '汽水 · 匿名可播 (AAC)'`）/ `player:lyric`（`source: 'soda'`、16 行、首行 `time: 16980`）/ 会员曲 `trial: true` + `trialMessage`、`platform:setActive soda` 成功；报告 `build/smoke-250.json`、截图 `build/smoke-250.png`（均未跟踪、不提交）。
+- **告知策略（用户 2027-01-02 指示）**：因汽水音乐平台特殊性，**完整使用需登录官方账号**，用户明确指示「直接告知」即可——不继续实现 Cookie 导入 / 扫码登录 / 绕过签名解锁会员整曲，保留已完成的匿名能力（搜索 / 详情 / 歌词 / 免费曲目播放与会员试听片段），在界面明确告知限制。提交 `729b14b` platform: 汽水音乐在界面明确告知需登录官方账号及匿名能力范围（用户指示）：`electron/platforms.js` soda 新增 `notice` 字段并更新 `note / features`（`status: 'ready'`、`adapter: true`、能力矩阵不变：`search/songDetail/songUrl/lyric = true`，`playlist/login = false`）；`renderer/app.js` 新增 `SODA_NOTICE_FALLBACK` / `sodaNoticeText()` / `updateLibSearchNotice()`，`activatePlatform` 切换时 toast `p.notice`，`showAdapterPlatformModal` 展示 `p.notice`，「音乐库」在线搜索卡片 `#lib-search-notice` 在在线搜索平台为汽水时显示告知，`searchOnlineSongs` 汽水搜索成功后 toast 告知，`loadPlayerSource` 试听片段 toast 回退到 `sodaNoticeText()`；`renderer/index.html` hero 文案加入「因汽水音乐平台特殊性，完整使用需登录官方账号（当前应用暂不提供汽水登录）…」并新增 `#lib-search-notice` 提示位；`tests/platforms.test.js` 断言 soda `note / notice / features` 告知文案，`tests/platform-adapters.test.js` 接线用例补充告知相关文本断言。文档：`CHANGELOG.md` [未发布]、`README.md`、`docs/NETWORK_PROBE.md` 补充告知策略。
+- **告知策略验证**：`node --check renderer/app.js`、`electron/platforms.js` 通过；`npm test` **119/119** 通过（用例数不变）；隐藏窗口冒烟（`STUDIO_SMOKE=1` + `STUDIO_USER_DATA=build\smoke-260-userdata` + `STUDIO_UPDATE_MOCK=not-available`，`build/smoke-260-eval.js`）：exit 0、`errors=0`、版本 2.0.4；汽水卡片含「已接入 · 匿名能力」与完整告知文案（`note` / `features` / `notice`）；点击「设为当前」后 `active=soda`、toast 依次为「已切换到「汽水音乐」」+ 告知全文；`#lib-search-notice` 取消隐藏并显示「汽水音乐：因汽水音乐平台特殊性…」；界面点击搜索返回 20 行结果（首行「晴天（杰伦） 汽水音乐 霖」）；报告 `build/smoke-260.json`、截图 `build/smoke-260.png`（均未跟踪、不提交）。
+- **发布状态**：**未 push、未打 tag、未触发 Release、未升版本号（仍 2.0.4）**。
 
 ---
 

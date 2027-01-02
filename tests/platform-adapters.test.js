@@ -151,12 +151,208 @@ test('酷我适配器：歌词 / 详情返回中文降级错误', async () => {
 
 /* ---------------- 汽水音乐 ---------------- */
 
-test('汽水适配器：所有能力关闭并返回 501 降级错误', async () => {
-  const adapters = createPlatformAdapters({ fetch: makeFetch(() => ({ body: {} })) });
-  assert.deepEqual(adapters.soda.capabilities, { search: false, songDetail: false, songUrl: false, lyric: false, playlist: false, login: false });
-  await assert.rejects(() => adapters.soda.search('x'), (e) => e instanceof AdapterError && e.code === 501);
-  await assert.rejects(() => adapters.soda.songUrl('1'), (e) => e instanceof AdapterError && e.code === 501);
-  await assert.rejects(() => adapters.soda.lyric('1'), (e) => e instanceof AdapterError && e.code === 501);
+const SODA_TOKEN = { err_no: 0, client_token: 'tok-1', expires_time: 4102444800 };
+const SODA_SEARCH = {
+  err_no: 0,
+  data: {
+    result_groups: [
+      {
+        id: 'tracks',
+        has_more: true,
+        data: [
+          {
+            entity: {
+              track: {
+                base_info: { id: '7711446756395255843', name: '晴天（杰伦）', duration_ms: 172920 },
+                related_info: {
+                  artist_links: [{ id: 'a1', name: '哇欣' }],
+                  album_link: { id: 'al1', name: '晴天（杰伦）' },
+                },
+                display_info: {
+                  cover_url: {
+                    uri: 'tos-cn-v-2774c002/oMIZEDr',
+                    template_prefix: 'tplv-b829550vbb',
+                    urls: ['https://p3-luna.douyinpic.com/img/'],
+                  },
+                },
+              },
+            },
+          },
+        ],
+      },
+    ],
+  },
+};
+const SODA_VIDEO_MODEL_FREE = JSON.stringify({
+  video_list: [
+    { main_url: 'https://v95-sz-luna.douyinvod.com/a/plain-low.m4a', encrypt_info: null, video_meta: { quality: 'medium', bitrate: 65471, size: 1465177, vtype: 'm4a', codec_type: 'aac' } },
+    { main_url: 'https://v95-sz-luna.douyinvod.com/a/plain-high.m4a', video_meta: { quality: 'highest', bitrate: 257505, size: 5762757, vtype: 'm4a', codec_type: 'aac' } },
+  ],
+});
+function seoBody({ id = '7711446756395255843', duration = 172920, videoModel = SODA_VIDEO_MODEL_FREE, lyric = '[16389,3639]<0,421,0>雨<960,421,0>下<1480,331,0>了\n[20700,2000]<0,300,0>一<300,300,0>整<600,300,0>夜', limitedFree = null } = {}) {
+  return {
+    status_info: { log_id: 'log', now: 1798823538 },
+    lyric: { content: lyric, type: 'krc' },
+    seo_track: {
+      track: {
+        id,
+        name: '晴天（杰伦）',
+        duration,
+        artists: [{ id: 'a1', name: '哇欣' }, { id: 'a2', name: '霖' }],
+        album: { id: 'al1', name: '晴天（杰伦）', url_cover: { uri: 'tos-cn-v-2774c002/cover', template_prefix: 'tplv-b829550vbb', urls: ['https://p3-luna.douyinpic.com/img/'] } },
+        limited_free_info: limitedFree,
+      },
+    },
+    track_player: { expire_at: 1798909869, video_model: videoModel },
+  };
+}
+function makeSodaFetch(route) {
+  return makeFetch((url) => {
+    if (url.includes('open.qishui.com') && url.includes('client/token/get')) return { body: SODA_TOKEN };
+    if (url.includes('open.douyin.com') && url.includes('/search/')) return { body: SODA_SEARCH };
+    if (url.includes('beta-luna.douyin.com')) return { body: route ? route(url) : seoBody() };
+    return { body: {} };
+  });
+}
+
+test('汽水适配器：匿名令牌 + 车机搜索，归一化歌名 / 歌手 / 专辑 / 封面 / 时长', async () => {
+  const fetch = makeSodaFetch();
+  const adapters = createPlatformAdapters({ fetch });
+  assert.deepEqual(adapters.soda.capabilities, { search: true, songDetail: true, songUrl: true, lyric: true, playlist: false, login: false });
+  const res = await adapters.soda.search('晴天 周杰伦', { limit: 30 });
+  assert.equal(res.total, 1);
+  assert.equal(res.hasMore, true);
+  const t = res.tracks[0];
+  assert.equal(t.id, '7711446756395255843');
+  assert.equal(t.platform, 'soda');
+  assert.equal(t.name, '晴天（杰伦）');
+  assert.deepEqual(t.artists, ['哇欣']);
+  assert.equal(t.album, '晴天（杰伦）');
+  assert.equal(t.durationMs, 172920);
+  assert.equal(t.coverUrl, 'https://p3-luna.douyinpic.com/img/tos-cn-v-2774c002/oMIZEDr~tplv-b829550vbb-resize:960:960.png');
+
+  const tokenCall = fetch.calls.find((c) => c.url.includes('client/token/get'));
+  assert.ok(tokenCall.url.includes('trigger_type=cold_start'));
+  assert.equal(tokenCall.opts.headers['User-Agent'], 'LunaOpenSDK/1.0.10');
+  const searchCall = fetch.calls.find((c) => c.url.includes('/search/'));
+  assert.equal(searchCall.opts.method, 'POST');
+  assert.equal(searchCall.opts.headers['access-token'], 'tok-1');
+  const sent = JSON.parse(searchCall.opts.body);
+  assert.equal(sent.q, '晴天 周杰伦');
+  assert.equal(sent.search_type, 'track');
+  assert.equal(sent.cursor, '0');
+  assert.deepEqual(sent.common_params, {});
+  for (const call of fetch.calls) {
+    assert.equal(Object.keys(call.opts.headers || {}).some((k) => /^cookie$/i.test(k)), false);
+  }
+});
+
+test('汽水适配器：seo_track 详情与逐字歌词转标准 LRC 时间轴', async () => {
+  const adapters = createPlatformAdapters({ fetch: makeSodaFetch() });
+  const detail = await adapters.soda.songDetail('7711446756395255843');
+  assert.equal(detail.id, '7711446756395255843');
+  assert.equal(detail.name, '晴天（杰伦）');
+  assert.deepEqual(detail.artists, ['哇欣', '霖']);
+  assert.equal(detail.album, '晴天（杰伦）');
+  assert.equal(detail.albumId, 'al1');
+  assert.equal(detail.durationMs, 172920);
+  assert.equal(detail.coverUrl, 'https://p3-luna.douyinpic.com/img/tos-cn-v-2774c002/cover~tplv-b829550vbb-resize:960:960.png');
+  assert.equal(detail.trialOnly, false);
+
+  const lrc = await adapters.soda.lyric('7711446756395255843');
+  assert.equal(lrc.raw, '[00:16.38]雨下了\n[00:20.70]一整夜');
+  assert.equal(lrc.translated, '');
+});
+
+test('汽水适配器：songUrl 优选明文高码率 m4a；会员曲目标记试听片段；CENC 加密档位跳过并中文降级', async () => {
+  const vipModel = JSON.stringify({
+    video_list: [{ main_url: 'https://v95-sz-luna.douyinvod.com/a/trial.m4a', encrypt_info: null, video_meta: { quality: 'higher', bitrate: 129640, size: 972318, vtype: 'm4a' } }],
+  });
+  const encOnly = JSON.stringify({
+    video_list: [{ main_url: 'https://v95-sz-luna.douyinvod.com/a/enc.m4a', encrypt_info: { encrypt: true, encryption_method: 'cenc-aes-ctr', kid: 'k1', spade_a: 'c2E' }, gear_des_key: 'gk', video_meta: { quality: 'higher', bitrate: 129640, size: 3000000 } }],
+  });
+  const mixed = JSON.stringify({
+    video_list: [
+      { main_url: 'https://v95-sz-luna.douyinvod.com/a/enc-lossless.m4a', encrypt_info: { encrypt: true, encryption_method: 'cenc-aes-ctr' }, video_meta: { quality: 'lossless', bitrate: 260000, size: 6000000 } },
+      { main_url: 'https://v95-sz-luna.douyinvod.com/a/plain-ok.m4a', encrypt_info: null, video_meta: { quality: 'medium', bitrate: 65000, size: 2000000 } },
+    ],
+  });
+  const fetch = makeSodaFetch((url) => {
+    if (url.includes('track_id=7711446756395255843')) return seoBody();
+    if (url.includes('track_id=7491214858278995969')) return seoBody({ id: '7491214858278995969', duration: 195000, videoModel: vipModel, limitedFree: { expire_time: 1 } });
+    if (url.includes('track_id=7000000000000000001')) return seoBody({ id: '7000000000000000001', duration: 200000, videoModel: encOnly });
+    if (url.includes('track_id=7000000000000000002')) return seoBody({ id: '7000000000000000002', duration: 200000, videoModel: mixed });
+    if (url.includes('track_id=7000000000000000003')) return seoBody({ id: '7000000000000000003', duration: 200000, videoModel: JSON.stringify({ video_list: [] }) });
+    if (url.includes('track_id=7000000000000000004')) return seoBody({ id: '7000000000000000004', duration: 200000, videoModel: JSON.stringify({ video_list: [{ main_url: 'http://evil.example.com/x.m4a', video_meta: { bitrate: 128000, size: 3000000 } }] }) });
+    return seoBody();
+  });
+  const adapters = createPlatformAdapters({ fetch });
+
+  const free = await adapters.soda.songUrl('7711446756395255843');
+  assert.equal(free.url, 'https://v95-sz-luna.douyinvod.com/a/plain-high.m4a');
+  assert.equal(free.platform, 'soda');
+  assert.equal(free.quality, 'standard');
+  assert.equal(free.br, 257505);
+  assert.equal(free.trial, false);
+  assert.equal(free.qualityLabel, '汽水 · 匿名可播 (AAC)');
+
+  const vip = await adapters.soda.songUrl('7491214858278995969');
+  assert.equal(vip.trial, true);
+  assert.equal(vip.qualityLabel, '汽水 · 官方试听片段');
+  assert.match(vip.trialMessage, /会员.*试听/);
+
+  const mixedRes = await adapters.soda.songUrl('7000000000000000002');
+  assert.equal(mixedRes.url, 'https://v95-sz-luna.douyinvod.com/a/plain-ok.m4a');
+
+  await assert.rejects(() => adapters.soda.songUrl('7000000000000000001'), (e) => e instanceof AdapterError && e.code === 403 && /CENC|加密/.test(e.message));
+  await assert.rejects(() => adapters.soda.songUrl('7000000000000000003'), (e) => e instanceof AdapterError && e.code === 403 && /会员|版权|公开音频/.test(e.message));
+  await assert.rejects(() => adapters.soda.songUrl('7000000000000000004'), (e) => e instanceof AdapterError && e.code === 403);
+});
+
+test('汽水适配器：client_token 失效错误码自动刷新并只重试一次', async () => {
+  let tokenCount = 0;
+  let searchCount = 0;
+  const fetch = makeFetch((url) => {
+    if (url.includes('client/token/get')) {
+      tokenCount += 1;
+      return { body: { err_no: 0, client_token: 'tok-' + tokenCount, expires_time: 4102444800 } };
+    }
+    searchCount += 1;
+    return { body: searchCount === 1 ? { err_no: 28001008 } : SODA_SEARCH };
+  });
+  const adapters = createPlatformAdapters({ fetch });
+  const res = await adapters.soda.search('晴天');
+  assert.equal(res.tracks.length, 1);
+  assert.equal(tokenCount, 2);
+  assert.equal(searchCount, 2);
+  const searches = fetch.calls.filter((c) => c.url.includes('/search/'));
+  assert.equal(searches[0].opts.headers['access-token'], 'tok-1');
+  assert.equal(searches[1].opts.headers['access-token'], 'tok-2');
+
+  let token2 = 0;
+  let search2 = 0;
+  const alwaysExpired = makeFetch((url) => {
+    if (url.includes('client/token/get')) { token2 += 1; return { body: { err_no: 0, client_token: 'tok-' + token2, expires_time: 4102444800 } }; }
+    search2 += 1;
+    return { body: { err_no: 28001008 } };
+  });
+  const adapters2 = createPlatformAdapters({ fetch: alwaysExpired });
+  await assert.rejects(() => adapters2.soda.search('晴天'), (e) => e instanceof AdapterError && e.code === 502 && /28001008/.test(e.message));
+  assert.equal(token2, 2);
+  assert.equal(search2, 2);
+});
+
+test('汽水适配器：参数校验 / 不存在曲目 / 歌单降级均返回中文 AdapterError', async () => {
+  const fetch = makeSodaFetch((url) => {
+    if (url.includes('track_id=9999999999999999999')) return { status_code: 1000004, status_info: { status_msg: 'ERR_INVALID_PARAM' } };
+    return seoBody();
+  });
+  const adapters = createPlatformAdapters({ fetch });
+  await assert.rejects(() => adapters.soda.search('   '), (e) => e instanceof AdapterError && e.code === 400 && /搜索关键词/.test(e.message));
+  await assert.rejects(() => adapters.soda.songDetail('abc'), (e) => e instanceof AdapterError && e.code === 400);
+  await assert.rejects(() => adapters.soda.songUrl('1; DROP'), (e) => e instanceof AdapterError && e.code === 400);
+  await assert.rejects(() => adapters.soda.lyric('9999999999999999999'), (e) => e instanceof AdapterError && e.code === 404 && /没有找到/.test(e.message));
+  await assert.rejects(() => adapters.soda.playlist('7605529263459024936'), (e) => e instanceof AdapterError && e.code === 501 && /歌单/.test(e.message));
 });
 
 /* ---------------- 错误归一化与安全约定 ---------------- */
@@ -184,7 +380,7 @@ test('能力矩阵：与 platforms.js 元数据一致，未知平台全 false', 
   assert.deepEqual(platformCapabilities('qq'), { search: true, songDetail: true, songUrl: false, lyric: true, playlist: false, login: false });
   assert.deepEqual(platformCapabilities('kugou'), { search: true, songDetail: false, songUrl: false, lyric: false, playlist: false, login: false });
   assert.deepEqual(platformCapabilities('kuwo'), { search: true, songDetail: false, songUrl: true, lyric: false, playlist: false, login: false });
-  assert.deepEqual(platformCapabilities('soda'), { search: false, songDetail: false, songUrl: false, lyric: false, playlist: false, login: false });
+  assert.deepEqual(platformCapabilities('soda'), { search: true, songDetail: true, songUrl: true, lyric: true, playlist: false, login: false });
   assert.equal(platformCapabilities('unknown').search, false);
   // 内置平台从元数据兜底
   assert.equal(platformCapabilities('netease').search, true);
@@ -226,4 +422,47 @@ test('适配器 IPC 通道已加入 preload 白名单，并在 ipc.js / player:u
   // 统一播放 / 歌词入口对适配器平台走 adapterMap 转发（不再直接抛「尚未接入」）
   assert.match(ipc, /adapterMap\[platform\]\.songUrl/);
   assert.match(ipc, /adapterMap\[platform\]\.lyric/);
+});
+
+test('http：自定义 headers 可覆盖 UA / 附带协议头，但 Cookie / Set-Cookie 一律丢弃', async () => {
+  const { createHttp } = require('../electron/adapters/http');
+  let seen = null;
+  const http = createHttp({
+    fetch: async (url, opts) => {
+      seen = opts;
+      return { status: 200, ok: true, text: async () => '{}' };
+    },
+  });
+  await http.request('https://example.com/x', {
+    method: 'POST',
+    body: '{}',
+    headers: { Cookie: 'sid=secret', 'set-cookie': 'x=1', 'X-Custom': '1', 'User-Agent': 'UA-Custom', 'access-token': 'anon-token' },
+  });
+  assert.equal(seen.method, 'POST');
+  assert.equal(seen.headers['User-Agent'], 'UA-Custom');
+  assert.equal(seen.headers['X-Custom'], '1');
+  assert.equal(seen.headers['access-token'], 'anon-token');
+  assert.equal(Object.keys(seen.headers).some((k) => /^(cookie|set-cookie)$/i.test(k)), false);
+});
+
+test('汽水接入接线：渲染层在线搜索 / 歌词来源 / 平台文案与 IPC 质量文案', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const read = (p) => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
+  const app = read('renderer/app.js');
+  const html = read('renderer/index.html');
+  const ipc = read('electron/ipc.js');
+  assert.match(app, /ADAPTER_PLATFORM_IDS = \['qq', 'kugou', 'kuwo', 'soda'\]/);
+  assert.match(app, /soda: '汽水音乐歌词'/);
+  assert.match(app, /r\.trialMessage/);
+  // 汽水音乐特殊性告知：切换 toast / 能力弹窗 / 音乐库在线搜索提示位 / 搜索 toast
+  assert.match(app, /SODA_NOTICE_FALLBACK = '因汽水音乐平台特殊性，完整使用需登录官方账号/);
+  assert.match(app, /function updateLibSearchNotice\(\)/);
+  assert.match(app, /p && p\.notice\) toast\(p\.notice/);
+  assert.match(app, /if \(plat === 'soda'\) toast\('汽水音乐：匿名仅支持搜索/);
+  assert.ok(html.includes('id="lib-search-notice"'));
+  assert.ok(html.includes('因汽水音乐平台特殊性，完整使用需登录官方账号（当前应用暂不提供汽水登录）'));
+  assert.ok(!html.includes('汽水音乐暂仅预留'));
+  assert.ok(html.includes('汽水音乐已接入匿名搜索'));
+  assert.match(ipc, /res\.qualityLabel \|\| \(res\.quality === 'standard'/);
 });

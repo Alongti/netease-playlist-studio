@@ -2712,7 +2712,7 @@ function mixHex(hex, ratio) {
 }
 function rgbTuple(hex) { const c = hexToRgb(hex); return `${c.r}, ${c.g}, ${c.b}`; }
 function findPlatform(id) { return (state.platforms || []).find((p) => p.id === id) || null; }
-const ADAPTER_PLATFORM_IDS = ['qq', 'kugou', 'kuwo'];
+const ADAPTER_PLATFORM_IDS = ['qq', 'kugou', 'kuwo', 'soda'];
 function platformName(id) {
   if (id === 'netease') return '网易云音乐';
   if (id === 'local') return '本地音乐';
@@ -2724,6 +2724,24 @@ function activeOnlinePlatform() {
   const p = findPlatform(state.activePlatform);
   if (p && ADAPTER_PLATFORM_IDS.includes(p.id) && p.capabilities && p.capabilities.search) return p.id;
   return 'netease';
+}
+/** 汽水音乐特殊性告知：完整使用需登录官方账号，当前应用暂不提供汽水登录（策略由用户明确指示） */
+const SODA_NOTICE_FALLBACK = '因汽水音乐平台特殊性，完整使用需登录官方账号；当前应用暂不提供汽水登录，匿名仅支持搜索、歌曲详情、歌词与免费曲目播放，会员曲目仅能播放官方试听片段。';
+function sodaNoticeText() {
+  const p = findPlatform('soda');
+  return (p && p.notice) || SODA_NOTICE_FALLBACK;
+}
+/** 音乐库在线搜索卡片顶部的提示位：当前在线搜索平台为汽水时展示特殊性告知 */
+function updateLibSearchNotice() {
+  const el = $('#lib-search-notice');
+  if (!el) return;
+  if (activeOnlinePlatform() === 'soda') {
+    el.textContent = '汽水音乐：' + sodaNoticeText();
+    el.classList.remove('hidden');
+  } else {
+    el.textContent = '';
+    el.classList.add('hidden');
+  }
 }
 
 const CUSTOM_VAR_KEYS = ['--brand', '--brand-dark', '--brand-soft', '--accent', '--brand-rgb', '--glow-a', '--glow-b', '--side-bg', '--logo-a', '--logo-b', '--nav-active-a', '--nav-active-b', '--hero-a', '--hero-b', '--hero-c'];
@@ -2804,6 +2822,7 @@ async function activatePlatform(id) {
     renderPlatforms();
     renderThemeControls();
     toast(`已切换到「${p ? p.name : id}」`, 'ok');
+    if (p && p.notice) toast(p.notice, '');
   } catch (e) { toast(e.message, 'err'); }
 }
 
@@ -2825,6 +2844,7 @@ function showAdapterPlatformModal(p) {
   openModalHtml({
     title: `${p.name} · 已接入（匿名公开接口）`,
     html: `<p class="update-lead">${esc(p.note)}</p>
+      ${p.notice ? `<p class="hint" style="margin:0 0 10px;line-height:1.8">${esc(p.notice)}</p>` : ''}
       <div class="wiki-chips" style="margin:10px 0 12px">${chips}</div>
       <p class="muted small" style="line-height:1.8;margin:0">设为当前平台后，「音乐库」页的在线搜索会改用 ${esc(p.name)} 的匿名接口，播放与歌词按上表能力生效；未接入的部分会给出中文提示，不绕过登录、会员或付费限制。</p>`,
     footer: true,
@@ -2876,6 +2896,7 @@ function renderPlatforms() {
       <div class="pc-foot">${btn.join('')}</div>
     </div>`;
   }).join('');
+  updateLibSearchNotice();
 }
 
 function renderThemeControls() {
@@ -3012,6 +3033,7 @@ async function scanLocalLibrary() {
 
 /* ---- 在线搜索 ---- */
 function renderLibSearch() {
+  updateLibSearchNotice();
   const el = $('#lib-search-list');
   if (!el) return;
   const list = state.libSearch.tracks || [];
@@ -3056,6 +3078,7 @@ async function searchOnlineSongs() {
     } else {
       const r = await call('platform:search', { platform: plat, keywords: kw, limit: 30 });
       state.libSearch.tracks = (r.tracks || []).map((t) => ({ ...t, platform: plat }));
+      if (plat === 'soda') toast('汽水音乐：匿名仅支持搜索、歌曲详情、歌词与免费曲目；会员曲目仅官方试听片段，完整播放需登录官方账号', '');
     }
   } catch (e) {
     state.libSearch.tracks = [];
@@ -3182,7 +3205,7 @@ function renderLyricLines(ly) {
     return `<div class="lyric-line" data-line="${i}" data-time="${l.time}"><span class="ll-main">${esc(l.text)}</span>${sub ? `<span class="ll-sub">${esc(sub)}</span>` : ''}</div>`;
   }).join('');
   state.player.lyricIndex = -1;
-  if (src) src.textContent = { netease: '网易云歌词', qq: 'QQ 音乐歌词', kugou: '酷狗歌词', kuwo: '酷我歌词', lrc: '本地 .lrc' }[ly.source] || '';
+  if (src) src.textContent = { netease: '网易云歌词', qq: 'QQ 音乐歌词', kugou: '酷狗歌词', kuwo: '酷我歌词', soda: '汽水音乐歌词', lrc: '本地 .lrc' }[ly.source] || '';
   updateLyricHighlight(state.player.currentTimeMs || 0);
 }
 
@@ -3235,7 +3258,7 @@ async function loadPlayerSource(track, { autoplay = true, keepTime = 0, keepPlay
     audio.volume = Math.max(0, Math.min(1, Number(($('#pb-volume') || {}).value || 100) / 100));
     if (keepTime > 0) { try { audio.currentTime = keepTime / 1000; } catch { /* 元数据未就绪 */ } }
     if (autoplay || keepPlaying) await audio.play().catch(() => {});
-    if (r.trial) toast('当前账号只能试听片段（VIP 曲目）', '');
+    if (r.trial) toast(r.trialMessage || (track.platform === 'soda' ? sodaNoticeText() : '当前账号只能试听片段（VIP 曲目）'), '');
   } catch (e) {
     if (token !== state.player.token) return;
     toast(e.message || '获取播放链接失败', 'err');

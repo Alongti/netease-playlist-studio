@@ -4,7 +4,7 @@
  * 第三方平台适配器共享的 HTTP 工具（纯 Node，无 Electron 依赖）。
  *
  * 安全约定：
- * - 适配器不接收、不保存、不发送任何用户 Cookie / 登录凭据；
+ * - 适配器不接收、不保存、不发送任何用户 Cookie / 登录凭据；即使调用方传入 Cookie 头也会被丢弃；
  * - 只发起匿名公开请求，日志只记录端点与错误码；
  * - 不绕过付费 / DRM：VIP、付费曲目拿不到可用链接时由适配器给出中文降级错误。
  */
@@ -12,6 +12,7 @@
 const DEFAULT_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36';
 const DEFAULT_TIMEOUT_MS = 10000;
+const FORBIDDEN_HEADER_RE = /^(cookie|set-cookie)$/i;
 
 class AdapterError extends Error {
   constructor(message, code) {
@@ -50,7 +51,14 @@ function createHttp(deps = {}) {
       Accept: 'application/json, text/plain, */*',
     };
     if (opts.referer) headers.Referer = opts.referer;
-    // 注意：这里刻意不设置 Cookie 头，适配器全程匿名。
+    // 适配器可按需覆盖 UA / 附带匿名协议头；但 Cookie / Set-Cookie 一律丢弃（适配器全程匿名）。
+    if (opts.headers && typeof opts.headers === 'object') {
+      for (const [key, value] of Object.entries(opts.headers)) {
+        if (value === undefined || value === null) continue;
+        if (FORBIDDEN_HEADER_RE.test(String(key).trim())) continue;
+        headers[key] = String(value);
+      }
+    }
     let res;
     try {
       res = await fetchImpl(url, {

@@ -2,6 +2,24 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [2.0.5] - 2027-01-02
+
+### 新增
+
+- **汽水音乐（soda）从「接口预留」推进为匿名可用**：新增 `electron/adapters/soda.js` 实现（复用 `electron/adapters/http.js`，不引入新依赖，不登录、不带 Cookie、不做业务请求签名）：
+  - 匿名搜索：车机 LunaOpenSDK 公开协议（`open.qishui.com` 领取匿名 `client_token` → `open.douyin.com/api/luna/v1/platform/search/`），归一化歌名 / 歌手 / 专辑 / 封面 / 时长；
+  - 歌曲详情 + 歌词 + 播放链接：Web 分享页 `seo_track` 接口（`beta-luna.douyin.com/luna/h5/seo_track`，无需签名）；逐字 KRC 歌词转换为标准 LRC；
+  - 播放：只使用 `track_player.video_model` 中的**明文 m4a**；免费曲目整曲匿名可播，会员曲目仅使用官方下发的 30 / 60 秒试听片段（适配器按 `video_meta` 推算音频时长，短于曲目时长 85% 时标记 `trial` 并在界面 toast 说明）；带 `encrypt_info` 的 CENC-AES-CTR 档位一律跳过，绝不解密、不绕过付费限制；无明文档位时返回 403 中文降级。
+  - `client_token` 只在内存缓存，遇到失效错误码（`28001003 / 28001007 / 28001008 / 10007`）自动刷新并最多重试一次；`electron/adapters/http.js` 支持合并自定义匿名协议头，但 `Cookie / Set-Cookie` 一律丢弃。
+- 平台元数据 `electron/platforms.js`：汽水音乐 `status: reserved → ready`、`loginMode: none`、`adapter: true`，能力矩阵 `search / songDetail / songUrl / lyric = true`，`playlist / login = false`，更新 `features / note`；渲染层 `ADAPTER_PLATFORM_IDS` 加入 `soda`（设为当前平台后音乐库在线搜索走汽水匿名接口），歌词来源显示「汽水音乐歌词」，试听片段 toast 支持适配器自定义文案；「平台与外观」页 hero 文案与能力弹窗同步更新；`player:url` 优先采用适配器返回的 `qualityLabel`。
+- **汽水音乐特殊性告知（用户指示）**：因汽水音乐平台特殊性，完整使用需登录官方账号；当前版本不提供汽水登录（不接入 Cookie 导入 / 扫码登录，也不通过签名解锁会员整曲）。`electron/platforms.js` 的 soda 元数据新增 `notice` 字段并更新 `note / features`（保留 `status: 'ready'`、`adapter: true` 与能力矩阵不变）；界面在平台卡片说明、能力弹窗、切换到汽水时的 toast、「平台与外观」页 hero 文案、音乐库在线搜索卡片提示位 `#lib-search-notice`（当前在线搜索平台为汽水时显示）、汽水搜索结果 toast 与试听片段 toast 中明确告知：匿名仅支持搜索、歌曲详情、歌词与免费曲目播放，会员曲目仅能播放官方试听片段。
+- `docs/NETWORK_PROBE.md` 补充 2027-01-02 汽水实测（可用端点、CENC 加密流、需签名端点、试听片段规则与合规边界）；`docs/PRIVACY.md`、`SECURITY.md`、`docs/ARCHITECTURE.md`、`README.md`、`docs/PROJECT_LOG.md` 同步汽水适配器域名与数据边界。
+
+### 变更
+
+- `tests/platform-adapters.test.js` 替换原汽水占位用例并新增 7 项（搜索归一化与请求头、详情与逐字歌词转 LRC、明文优选 / 试听标记 / CENC 降级、令牌刷新重试、参数校验与歌单降级、http 头合并与 Cookie 丢弃、渲染层接线），`tests/platforms.test.js` 更新汽水为已接入匿名适配器平台并断言 `note / notice / features` 告知文案：Node 测试 113 → 119 项，Python 测试保持 14 项。
+- 版本号升至 **2.0.5**（按 v2.0.1 → v2.0.2 → v2.0.3 → v2.0.4 → v2.0.5 顺序迭代），打包产物为 `NeteasePlaylistStudio-Setup-2.0.5.exe` 与 `NeteasePlaylistStudio-2.0.5-win-x64.zip`。
+
 ## [2.0.4] - 2027-01-02
 
 ### 新增

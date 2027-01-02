@@ -8,6 +8,7 @@
  * - loginMode: 'qr' 扫码登录 | 'none' 无需登录 | 'reserved' 预留接口
  * - adapter: 是否挂接了 electron/platform-adapters.js 适配器
  * - capabilities: 匿名状态下可用的能力矩阵（search / songDetail / songUrl / lyric / playlist / login）
+ * - notice（可选）: 需要向用户明确告知的平台特殊限制（如汽水音乐需登录官方账号才能完整使用）
  * - 每个平台自带一套品牌配色，渲染层用 html[data-platform="<id>"] 应用。
  */
 
@@ -120,11 +121,11 @@ const PLATFORMS = [
     name: '汽水音乐',
     short: '汽水',
     letter: '汽',
-    status: 'reserved',
-    loginMode: 'reserved',
-    loginLabel: '接口预留',
-    adapter: false,
-    capabilities: { search: false, songDetail: false, songUrl: false, lyric: false, playlist: false, login: false },
+    status: 'ready',
+    loginMode: 'none',
+    loginLabel: '匿名可用',
+    adapter: true,
+    capabilities: { search: true, songDetail: true, songUrl: true, lyric: true, playlist: false, login: false },
     color: '#7b5cff',
     colorDark: '#5f41e0',
     colorSoft: '#eeebff',
@@ -132,8 +133,9 @@ const PLATFORMS = [
     gradient: ['#a78bfa', '#7c3aed'],
     hero: ['#1a1533', '#261b4d', '#3b1d5c'],
     glow: ['#ece8ff', '#fde8f6'],
-    features: ['登录接口已预留', '内容空间与配色已就绪', '适配器接入后即可启用'],
-    note: '未找到可匿名访问的公开接口：抖音系接口需签名（X-Bogus / a_bogus）与登录态，被风控拦截（403），暂不可接入。',
+    features: ['匿名搜索 · 歌曲详情 · 歌词', '免费曲目可整曲播放 · 会员曲目仅官方试听片段', '完整使用需登录汽水官方账号 · 本应用暂不提供登录'],
+    note: '因汽水音乐平台特殊性，完整使用需登录官方账号（当前应用暂不提供汽水登录）；匿名仅支持搜索、歌曲详情、歌词与免费曲目播放，会员曲目仅能播放官方试听片段。不接入 Cookie 导入 / 扫码登录，不解密、不绕过付费限制。',
+    notice: '因汽水音乐平台特殊性，完整使用需登录官方账号；当前应用暂不提供汽水登录，匿名仅支持搜索、歌曲详情、歌词与免费曲目播放，会员曲目仅能播放官方试听片段。',
   },
 ];
 

@@ -31,6 +31,7 @@
 
 - https://github.com/jrenc2002/NeteasePlaylistClassifier —— 歌曲百科标签筛选的产品形态
 - https://github.com/JunbeiZhang/playlist-picker —— 本地歌单筛选器的产品形态
+- https://github.com/GSQZ/qishui-music-api（npm `qishui-music-api@0.2.1`，MIT）与 https://github.com/guohuiyuan/music-lib —— 汽水音乐匿名公开端点的协议资料参考（车机 LunaOpenSDK 公共参数、Web `seo_track` 端点）；`electron/adapters/soda.js` 为按探测结果自行实现的纯 Node 代码，未复制其源码、未引入其依赖
 
 ## 5. 运行依赖（安装包内自动包含其许可）
 
