@@ -1,16 +1,17 @@
 'use strict';
 
 /**
- * 酷我音乐适配器（匿名公开接口，探测日期 2027-01-01）。
+ * 酷我音乐适配器（探测日期 2027-01-01 / 2027-01-02）。
  *
- * 实测可用：
+ * 匿名可用：
  * - 搜索：search.kuwo.cn/r.s（旧版文本接口，返回单引号 Python repr，需宽松解析）
  * - 播放链接：antiserver.kuwo.cn/anti.s convert_url（匿名返回标准码流 mp3 URL；
  *   VIP / 付费曲目可能拿不到链接，按降级提示处理）
  *
- * 实测不可用：
- * - 歌词：m.kuwo.cn/newh5/singles/songinfoandlrc 稳定返回 status 301「音乐查询失败」，
- *   www.kuwo.cn 的 lyric 接口要求 csrf / Cookie，匿名被拒（The request is illegal!）；
+ * 登录后（导入官方网页 Cookie：kw_token 等，仅保存在本机 store，Cookie 只发往 kuwo.cn / www.kuwo.cn 官方域名）：
+ * - 歌词：尝试 www.kuwo.cn/api/www/lyric/getLrc（携带 Cookie 与 csrf 头，解析 lrc / lrclink）；
+ *   接口仍受限或 Cookie 失效时返回中文降级提示；
+ * - 搜索 / 播放链接请求在已登录时也会携带官方 Cookie；
  * - 独立歌曲详情、歌单：未提供可用匿名端点。
  */
 
@@ -22,8 +23,10 @@ const CAPABILITIES = {
   songUrl: true,
   lyric: false,
   playlist: false,
-  login: false,
+  login: true,
 };
+
+const COOKIE_HOSTS = ['kuwo.cn'];
 
 function unescapeText(s) {
   return String(s || '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').trim();
@@ -38,8 +41,45 @@ function stripRid(raw) {
   return String(raw || '').replace(/^MUSIC_/, '').trim();
 }
 
+function parseCookie(cookie) {
+  const out = {};
+  for (const part of String(cookie || '').split(';')) {
+    const seg = part.trim();
+    const eq = seg.indexOf('=');
+    if (eq > 0) out[seg.slice(0, eq).trim()] = seg.slice(eq + 1).trim();
+  }
+  return out;
+}
+
+/** 歌词接口可能返回明文字段 lrc（LRC 文本或 base64）或 lrclink 下载地址 */
+function extractLrc(data) {
+  if (!data || typeof data !== 'object') return '';
+  const candidates = [data.lrc, data.lyric, data.lrclink, data.url];
+  for (const raw of candidates) {
+    if (typeof raw !== 'string' || !raw.trim()) continue;
+    const s = raw.trim();
+    if (s.includes('[') && s.includes(']')) return s;
+    if (/^https?:\/\//.test(s)) return ''; // URL 由调用方单独拉取
+    try {
+      const decoded = Buffer.from(s, 'base64').toString('utf8');
+      if (decoded.includes('[') && decoded.includes(']')) return decoded;
+    } catch {
+      /* ignore */
+    }
+  }
+  return '';
+}
+
 function createKuwoAdapter(deps = {}) {
   const http = createHttp(deps);
+  const cookieOf = () => {
+    const c = typeof deps.getCookie === 'function' ? deps.getCookie() : (deps.cookie || '');
+    return String(c || '').trim();
+  };
+  const authOptions = (extra = {}) => {
+    const cookie = cookieOf();
+    return cookie ? { ...extra, cookie, cookieHosts: COOKIE_HOSTS } : extra;
+  };
 
   async function search(keywords, { limit = 20, offset = 0 } = {}) {
     const kw = String(keywords || '').trim();
@@ -49,7 +89,7 @@ function createKuwoAdapter(deps = {}) {
     const url =
       'http://search.kuwo.cn/r.s?all=' + encodeURIComponent(kw) +
       '&ft=music&itemset=web_2013&client=kt&pn=' + page + '&rn=' + lim + '&rformat=json&encoding=utf8';
-    const text = await http.getText(url);
+    const text = await http.getText(url, authOptions());
 
     const rids = extractAll(text, 'MUSICRID').map(stripRid);
     const names = extractAll(text, 'SONGNAME').length ? extractAll(text, 'SONGNAME') : extractAll(text, 'NAME');
@@ -86,15 +126,43 @@ function createKuwoAdapter(deps = {}) {
     if (!/^\d+$/.test(rid)) throw new AdapterError('歌曲 ID 不合法', 400);
     const url =
       'http://antiserver.kuwo.cn/anti.s?type=convert_url&format=mp3&response=url&rid=MUSIC_' + rid;
-    const text = (await http.getText(url)).trim();
+    const cookie = cookieOf();
+    const text = (await http.getText(url, cookie ? { cookie, cookieHosts: ['antiserver.kuwo.cn'] } : {})).trim();
     if (/^https?:\/\//.test(text)) {
-      return { url: text, quality: 'standard', platform: 'kuwo' };
+      return { url: text, quality: 'standard', platform: 'kuwo', loginUsed: Boolean(cookie) };
     }
     throw new AdapterError('该曲目需要 VIP / 无版权，暂不可播放', 403);
   }
 
-  async function lyric() {
-    throw new AdapterError('酷我歌词接口受限（音乐查询失败），匿名暂不可用', 502);
+  async function lyric(id) {
+    const rid = stripRid(id);
+    if (!/^\d+$/.test(rid)) throw new AdapterError('歌曲 ID 不合法', 400);
+    const cookie = cookieOf();
+    if (!cookie) {
+      throw new AdapterError('酷我歌词接口受限（音乐查询失败），匿名暂不可用；可先在平台卡片导入酷我 Cookie 后重试', 502);
+    }
+    const map = parseCookie(cookie);
+    const csrf = map.csrf || map.kw_token || '';
+    const url = 'https://www.kuwo.cn/api/www/lyric/getLrc?musicId=' + encodeURIComponent(rid) + '&httpsStatus=1';
+    try {
+      const j = await http.getJson(url, {
+        referer: 'https://www.kuwo.cn/',
+        headers: { csrf },
+        cookie,
+        cookieHosts: COOKIE_HOSTS,
+        allowError: true,
+      });
+      const data = j && j.data;
+      let raw = extractLrc(data);
+      if (!raw && data && typeof data.lrclink === 'string' && /^https?:\/\//.test(data.lrclink)) {
+        const fetched = await http.getText(data.lrclink, { referer: 'https://www.kuwo.cn/' });
+        if (fetched && fetched.includes('[')) raw = fetched;
+      }
+      if (raw && raw.trim()) return { raw: raw.trim(), translated: '' };
+    } catch {
+      /* 统一降级为下方中文提示 */
+    }
+    throw new AdapterError('酷我歌词接口受限或登录 Cookie 已失效，暂不可用，请重新登录酷我后重试', 502);
   }
 
   async function playlist() {
@@ -113,4 +181,4 @@ function createKuwoAdapter(deps = {}) {
   };
 }
 
-module.exports = { createKuwoAdapter, CAPABILITIES };
+module.exports = { createKuwoAdapter, CAPABILITIES, COOKIE_HOSTS };

@@ -2,6 +2,26 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [2.0.6] - 2027-01-02
+
+### 新增
+
+- **全部第三方平台接入登录功能**（本地音乐免登录、网易云音乐既有扫码登录保持不变；QQ 音乐 / 酷狗 / 酷我 / 汽水音乐均可登录、查看登录状态、退出登录）：
+  - 新增 `electron/platform-login.js`（纯 Node，无 Electron 依赖）：QQ 扫码登录完整链路（`xui.ptlogin2.qq.com/ssl/ptqrshow` → `ptqrlogin` 轮询 66 / 67 / 65 / 0 → `ssl.ptlogin2.graph.qq.com/check_sig` → `graph.qq.com/oauth2.0/login_jump` → `authorize` → `u.y.qq.com/cgi-bin/musicu.fcg` `QQConnectLogin.LoginServer/QQLogin` 换取 `musicid / musickey`，再转为 `uin / qqmusic_uin / qm_keyst / qqmusic_key` Cookie）；严格校验每一步跳转域名（只允许 `xui.ptlogin2.qq.com` / `ssl.ptlogin2.graph.qq.com` / `graph.qq.com` / `y.qq.com` / `u.y.qq.com`），二维码临时 `qrsig` 只存在主进程内存，不落盘、不下发渲染层。
+  - 通用「导入官方网页 Cookie」登录（QQ 音乐作为扫码兜底，酷狗 / 酷我 / 汽水音乐主方式）：`sanitizeCookie` 校验格式与长度（8192 字符、最多 80 项、拒绝控制字符），按平台校验关键凭据（QQ `qm_keyst / qqmusic_key`、酷狗 `token + userid`、酷我 `kw_token`、汽水 `sessionid / sessionid_ss / sid_tt / sid_guard / uid_tt`），仅提取**脱敏**昵称 / UID（如 `QQ 用户 12***89`、`酷狗用户 87***21`、`酷我用户`、`汽水用户 ab***56`），失败返回中文错误。
+  - 新增 IPC：`platform:loginStatus` / `platform:loginQr` / `platform:loginQrCheck` / `platform:loginCookie` / `platform:logout`（已加入 `electron/preload.js` 白名单），只操作 `store.platforms.sessions[platformId]`；返回值与界面不包含原始 Cookie，各平台会话相互独立；`store.js` 会话结构新增 `method: 'qr' | 'cookie'`，兼容旧配置。
+  - 适配器登录态联动：`electron/adapters/http.js` 新增显式 `opts.cookie + opts.cookieHosts` 白名单机制，登录 Cookie **只发往对应平台官方域名**（QQ `y.qq.com`、酷狗 `kugou.com`、酷我 `kuwo.cn`、汽水 `qishui.com / douyin.com`）；`opts.headers` 中的 `Cookie / Set-Cookie` 仍一律丢弃，未登录不发 Cookie。
+  - 已登录能力（按实测 / 协议实现如实标注）：QQ 音乐登录后调用 `music.vkey.GetVkey/UrlGetVkey`（网页播放器身份 + Cookie + `g_tk`）获取播放链接，登录失效返回 401 中文提示、无 `purl`（VIP / 版权受限）返回 403 中文提示；酷狗登录后 `play/getdata` 携带 Cookie，`play_url` 存在即放行，否则按 VIP / 版权 / Cookie 过期降级；酷我登录后尝试 `www.kuwo.cn/api/www/lyric/getLrc`（携带 Cookie + `csrf`）并在失败时中文降级；汽水登录后搜索 / 详情 / 歌词 / 播放请求附带官方 Cookie，但 PC / App 整曲端点仍需原生签名（`x-helios` / `x-medusa`），会员曲目仍只播放官方试听片段，不绕过签名 / 付费 DRM / CENC。
+  - 平台元数据（`electron/platforms.js`）：QQ 音乐 `loginMode: 'qr'`、`loginLabel: 'QQ 扫码登录'`、`loginMethods: ['qr','cookie']`；酷狗 / 酷我 / 汽水 `loginMode: 'cookie'`、`loginLabel: '导入 Cookie'`、`loginMethods: ['cookie']`；四平台 `capabilities.login = true`，新增 `capabilitiesLoggedIn`（QQ / 酷狗为 `{ songUrl: true }`，酷我 / 汽水为 `{}`）；汽水 `notice / note / features` 更新为「完整使用需登录汽水官方账号；当前不支持汽水扫码登录，可导入官方 Cookie 保存账号态（仅本机）；匿名与登录后均仅支持搜索、歌曲详情、歌词与免费曲目播放，会员曲目仅能播放官方试听片段」。
+  - 界面（`renderer/app.js` / `renderer/index.html`）：「平台与外观」平台卡片新增登录 / 退出登录按钮（QQ 显示「扫码登录」并附 Cookie 导入入口，酷狗 / 酷我 / 汽水显示「导入 Cookie 登录」），登录后显示「已接入 · 已登录」徽章与脱敏账号名、按钮切换为「退出登录」；扫码弹窗展示二维码、轮询状态并自动刷新过期二维码；Cookie 弹窗提供输入框、说明与非模态化错误提示（错误显示在弹窗内）；能力弹窗显示「登录✓」能力差异；平台页 hero 文案同步；汽水音乐搜索 / 试听提示与音乐库在线搜索提示位更新为新的登录与限制说明。
+  - 实测（2027-01-02，`docs/NETWORK_PROBE.md` 已记录）：QQ `ptqrshow` 实测返回 200 + PNG + `qrsig`，使用本模块对官方端点实测 `start()` 成功返回二维码 data URL、`check()` 轮询返回 `66`（等待扫码，中文提示「请使用手机 QQ 扫码登录」）；酷狗 `login-user.kugou.com/v2/qrcode`、`/v2/get_userinfo_qrcode`（含 Web 签名）返回 `error_code: 20010` 不可用，酷我 `www.kuwo.cn/api/www/*` 匿名返回 `The request is illegal!`、`passport.kuwo.cn/login/qrcode` 502，汽水 `open.douyin.com/oauth/get_qrcode` 返回「缺少参数」且抖音 OAuth 需 ticket-guard P-256 签名与额外凭据存储，故酷狗 / 酷我 / 汽水最终采用官方网页 Cookie 导入方案。受限于无真实账号凭据，已登录后的 QQ `UrlGetVkey` / 酷狗 `play/getdata` / 酷我 `getLrc` 使用 mock 单测覆盖，未做真实账号回归；真实账号可用性以实际请求返回为准。
+
+### 变更
+
+- 新增 `tests/platform-login.test.js`（9 项：Cookie 校验与脱敏导入、QQ 扫码全链路 mock、QQ 扫码异常 / 越权跳转拒绝、登录 IPC 与 store 会话隔离及不泄露 Cookie、QQ 扫码确认写会话、http Cookie 白名单、QQ 登录后 `UrlGetVkey`、酷狗 / 酷我 / 汽水登录态请求与降级）；`tests/platforms.test.js`、`tests/platform-adapters.test.js` 同步登录模式、能力矩阵、文案与新接线断言；`package.json` 的 `test` 脚本加入新测试文件，Node 测试 119 → **128 项**，Python 测试保持 **14 项**。
+- `docs/NETWORK_PROBE.md`、`README.md`、`docs/ARCHITECTURE.md`、`docs/PRIVACY.md`、`SECURITY.md`、`docs/PROJECT_LOG.md` 同步登录能力、Cookie 数据边界（仅本机、仅发往官方域名、脱敏显示、不进日志）与合规提示；`package.json` 描述更新。
+- 版本号升至 **2.0.6**（按 v2.0.1 → v2.0.2 → v2.0.3 → v2.0.4 → v2.0.5 → v2.0.6 顺序迭代），打包产物为 `NeteasePlaylistStudio-Setup-2.0.6.exe` 与 `NeteasePlaylistStudio-2.0.6-win-x64.zip`；仍受限项（QQ / 酷狗会员与无版权曲目、酷我 / 酷狗歌词签名接口、汽水会员整曲与 CENC）不绕过付费 DRM。
+
 ## [2.0.5] - 2027-01-02
 
 ### 新增

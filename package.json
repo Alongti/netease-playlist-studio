@@ -1,7 +1,7 @@
 {
   "name": "netease-playlist-studio",
-  "version": "2.0.5",
-  "description": "多平台音乐工作台：支持网易云音乐与本地曲库（本地扫描 / 在线试听 / 音质切换 / 同步歌词，内置网易云 NCM、QQ 音乐 QMC、酷狗 KGM、酷我 KWM、虾米 XM、QQ TM 等加密下载格式解码并解析内嵌元数据与封面），每个平台独立账号与配色并可统一或自定义主题；预留 QQ 音乐 / 酷狗 / 酷我 / 汽水登录接口与自有账号体系；含风格蒸馏、每日推荐、歌单解析与智能衔接、应用内自动更新。",
+  "version": "2.0.6",
+  "description": "多平台音乐工作台：支持网易云音乐与本地曲库（本地扫描 / 在线试听 / 音质切换 / 同步歌词，内置网易云 NCM、QQ 音乐 QMC、酷狗 KGM、酷我 KWM、虾米 XM、QQ TM 等加密下载格式解码并解析内嵌元数据与封面），每个平台独立账号与配色并可统一或自定义主题；QQ 音乐支持 QQ 扫码登录，QQ 音乐 / 酷狗 / 酷我 / 汽水支持导入官方 Cookie 登录并接入各自适配器；自有账号体系仍预留；含风格蒸馏、每日推荐、歌单解析与智能衔接、应用内自动更新。",
   "main": "electron/main.js",
   "author": {
     "name": "NeteasePlaylistStudio contributors"
@@ -19,7 +19,7 @@
   "scripts": {
     "start": "electron .",
     "dev": "electron . --dev",
-    "test": "node --test tests/util.test.js tests/sequence.test.js tests/recommend.test.js tests/updater.test.js tests/platforms.test.js tests/platform-adapters.test.js tests/ncm.test.js tests/qmc.test.js tests/other-decoders.test.js tests/decoders.test.js tests/player-detail.test.js tests/find-samples.test.js",
+    "test": "node --test tests/util.test.js tests/sequence.test.js tests/recommend.test.js tests/updater.test.js tests/platforms.test.js tests/platform-adapters.test.js tests/platform-login.test.js tests/ncm.test.js tests/qmc.test.js tests/other-decoders.test.js tests/decoders.test.js tests/player-detail.test.js tests/find-samples.test.js",
     "test:python": "python -m unittest discover -s tests -p \"test_*.py\"",
     "icon": "python scripts/make-icon.py",
     "build:core": "node scripts/build-core.mjs",

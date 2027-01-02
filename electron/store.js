@@ -53,7 +53,8 @@ function normalizePlatforms(raw) {
       const cookie = typeof item.cookie === 'string' ? item.cookie : '';
       const profile = item.profile && typeof item.profile === 'object' ? item.profile : null;
       if (!cookie && !profile) continue;
-      out.sessions[id] = { cookie, profile, updatedAt: Number(item.updatedAt) || 0 };
+      const method = item.method === 'qr' || item.method === 'cookie' ? item.method : '';
+      out.sessions[id] = { cookie, profile, updatedAt: Number(item.updatedAt) || 0, method };
     }
   }
   // 旧版本只有网易云单账号：顶层 cookie / profile 迁移过来
@@ -193,19 +194,33 @@ class Store {
     if (pid === 'netease') {
       if (this.loggedIn || this.data.profile) return { cookie: this.data.cookie || '', profile: this.data.profile || null };
       const s = this.data.platforms && this.data.platforms.sessions ? this.data.platforms.sessions.netease : null;
-      return s ? { cookie: s.cookie || '', profile: s.profile || null } : null;
+      return s ? { cookie: s.cookie || '', profile: s.profile || null, method: s.method || '' } : null;
     }
     const s = this.data.platforms && this.data.platforms.sessions ? this.data.platforms.sessions[pid] : null;
-    return s ? { cookie: s.cookie || '', profile: s.profile || null } : null;
+    return s ? { cookie: s.cookie || '', profile: s.profile || null, method: s.method || '' } : null;
   }
 
-  /** 写入 / 清除其它平台会话（为后续第三方平台适配器预留） */
+  /**
+   * 写入 / 清除其它平台会话（仅本机保存，不返回给渲染层）。
+   * @param {string} id 平台 id（qq / kugou / kuwo / soda）
+   * @param {{cookie?:string, profile?:object|null, method?:string}|null} session 传 null 清除登录态
+   */
   setPlatformSession(id, session) {
     const pid = String(id || '');
     if (!isPlatformId(pid) || pid === 'netease' || pid === 'local') return;
     if (!this.data.platforms) this.data.platforms = normalizePlatforms(null);
-    if (!session || (!session.cookie && !session.profile)) delete this.data.platforms.sessions[pid];
-    else this.data.platforms.sessions[pid] = { cookie: String(session.cookie || ''), profile: session.profile || null, updatedAt: Date.now() };
+    if (!this.data.platforms.sessions) this.data.platforms.sessions = {};
+    if (!session || (!session.cookie && !session.profile)) {
+      delete this.data.platforms.sessions[pid];
+    } else {
+      const method = session.method === 'qr' || session.method === 'cookie' ? session.method : '';
+      this.data.platforms.sessions[pid] = {
+        cookie: String(session.cookie || ''),
+        profile: session.profile && typeof session.profile === 'object' ? session.profile : null,
+        updatedAt: Date.now(),
+        method,
+      };
+    }
     this.save();
   }
 

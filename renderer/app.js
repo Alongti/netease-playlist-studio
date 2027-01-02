@@ -2725,8 +2725,8 @@ function activeOnlinePlatform() {
   if (p && ADAPTER_PLATFORM_IDS.includes(p.id) && p.capabilities && p.capabilities.search) return p.id;
   return 'netease';
 }
-/** 汽水音乐特殊性告知：完整使用需登录官方账号，当前应用暂不提供汽水登录（策略由用户明确指示） */
-const SODA_NOTICE_FALLBACK = '因汽水音乐平台特殊性，完整使用需登录官方账号；当前应用暂不提供汽水登录，匿名仅支持搜索、歌曲详情、歌词与免费曲目播放，会员曲目仅能播放官方试听片段。';
+/** 汽水音乐特殊性告知：完整使用需登录官方账号；当前支持导入官方 Cookie 保存账号态（仅本机），会员整曲仍受限 */
+const SODA_NOTICE_FALLBACK = '因汽水音乐平台特殊性，完整使用需登录汽水官方账号；当前不支持汽水扫码登录，可在平台卡片导入官方 Cookie 保存账号态（仅本机）；匿名与登录后均仅支持搜索、歌曲详情、歌词与免费曲目播放，会员曲目仅能播放官方试听片段（整曲需官方客户端，本应用不绕过签名与付费限制）。';
 function sodaNoticeText() {
   const p = findPlatform('soda');
   return (p && p.notice) || SODA_NOTICE_FALLBACK;
@@ -2839,18 +2839,169 @@ function showReservedPlatformModal(p) {
 
 function showAdapterPlatformModal(p) {
   const caps = p.capabilities || {};
-  const chips = [['搜索', 'search'], ['歌曲详情', 'songDetail'], ['播放链接', 'songUrl'], ['歌词', 'lyric'], ['歌单', 'playlist'], ['登录', 'login']]
-    .map(([label, key]) => `<span class="wiki-chip">${caps[key] ? '✓' : '—'} ${label}</span>`).join('');
+  const extra = p.capabilitiesLoggedIn || {};
+  const keys = [['搜索', 'search'], ['歌曲详情', 'songDetail'], ['播放链接', 'songUrl'], ['歌词', 'lyric'], ['歌单', 'playlist'], ['登录', 'login']];
+  const chips = keys
+    .map(([label, key]) => `<span class="wiki-chip">${caps[key] ? '✓' : (p.loggedIn && extra[key] ? '登录✓' : '—')} ${label}</span>`).join('');
+  const loggedText = p.loggedIn
+    ? `当前已登录：${esc((p.profile && p.profile.nickname) || '已保存登录凭证')}（凭证只保存在本机，请求仅携带到该平台官方域名）。`
+    : `当前未登录：${esc(p.loginLabel || '匿名可用')}。在平台卡片点击登录即可${p.loginMode === 'qr' ? '扫码或导入 Cookie' : '导入官方 Cookie'}。`;
   openModalHtml({
-    title: `${p.name} · 已接入（匿名公开接口）`,
+    title: `${p.name} · 已接入（${p.loggedIn ? '已登录' : '匿名公开接口'}）`,
     html: `<p class="update-lead">${esc(p.note)}</p>
       ${p.notice ? `<p class="hint" style="margin:0 0 10px;line-height:1.8">${esc(p.notice)}</p>` : ''}
       <div class="wiki-chips" style="margin:10px 0 12px">${chips}</div>
-      <p class="muted small" style="line-height:1.8;margin:0">设为当前平台后，「音乐库」页的在线搜索会改用 ${esc(p.name)} 的匿名接口，播放与歌词按上表能力生效；未接入的部分会给出中文提示，不绕过登录、会员或付费限制。</p>`,
+      <p class="muted small" style="line-height:1.8;margin:0 0 8px">${loggedText}</p>
+      <p class="muted small" style="line-height:1.8;margin:0">设为当前平台后，「音乐库」页的在线搜索会改用 ${esc(p.name)} 的接口，播放与歌词按上表能力生效；未接入或受限的部分会给出中文提示，不绕过登录、会员或付费限制。</p>`,
     footer: true,
     okText: '知道了',
     onOk: () => { closeModalSilent(); return true; },
   });
+}
+
+/* ---------------- 第三方平台登录（QQ 扫码 / 导入 Cookie / 退出登录） ---------------- */
+
+const ADAPTER_LOGIN_HINTS = {
+  qq: '使用手机 QQ 扫一扫登录，登录后即可请求 QQ 音乐播放链接；也可以粘贴 QQ 音乐官网（y.qq.com）登录后的 Cookie。登录凭证只保存在本机，Cookie 只发送到 QQ 音乐官方域名，不绕过会员或付费限制。',
+  kugou: '请先在浏览器登录酷狗音乐官网（kugou.com），打开开发者工具复制请求头里的 Cookie（需包含 token 与 userid）。登录凭证只保存在本机，Cookie 只发送到酷狗官方域名；能否播放以账号 VIP / 版权权限为准。',
+  kuwo: '请先在浏览器登录酷我音乐官网（kuwo.cn），复制请求头里的 Cookie（需包含 kw_token）。登录凭证只保存在本机，Cookie 只发送到酷我官方域名；歌词接口若仍受限会给出中文提示。',
+  soda: '因汽水音乐平台特殊性，完整使用需登录官方账号；当前不支持扫码登录，可粘贴汽水音乐官方网页登录后的 Cookie（需包含 sessionid / sessionid_ss / sid_tt 等），仅保存在本机作为账号态。会员曲目仍只播放官方试听片段，PC / App 整曲需要官方客户端签名，本应用不绕过签名与付费限制。',
+};
+const ADAPTER_COOKIE_PLACEHOLDER = {
+  qq: 'qm_keyst=...; qqmusic_key=...; uin=...',
+  kugou: 'token=...; userid=...',
+  kuwo: 'kw_token=...; csrf=...; uid=...',
+  soda: 'sessionid=...; sessionid_ss=...; sid_tt=...',
+};
+
+function bindAdapterCookieSave(p) {
+  const btn = $('#pl-cookie-save');
+  const inp = $('#pl-cookie-input');
+  const err = $('#pl-cookie-error');
+  if (!btn || !inp) return;
+  const showErr = (msg) => {
+    if (!err) { toast(msg, 'err'); return; }
+    err.textContent = msg;
+    err.className = 'qr-status';
+    err.style.color = '#e05252';
+  };
+  btn.addEventListener('click', async () => {
+    const v = (inp.value || '').trim();
+    if (err) { err.textContent = ''; err.style.color = ''; }
+    if (!v) { showErr('请先粘贴 Cookie'); return; }
+    btn.disabled = true;
+    btn.textContent = '正在保存…';
+    try {
+      const r = await call('platform:loginCookie', { platform: p.id, cookie: v });
+      inp.value = '';
+      await loadPlatforms().catch(() => {});
+      closeModalSilent();
+      toast(`已登录「${p.name}」` + (r.profile && r.profile.nickname ? '：' + r.profile.nickname : ''), 'ok');
+      if (p.notice) toast(p.notice, '');
+    } catch (e) {
+      showErr((e && e.message) || '保存 Cookie 失败，请检查格式后重试');
+      btn.disabled = false;
+      btn.textContent = '保存并登录';
+    }
+  });
+}
+
+async function openAdapterLoginModal(p) {
+  if (!p) return;
+  const isQr = p.id === 'qq' && p.loginMode === 'qr';
+  const session = { stopped: false, key: '', timer: null };
+  const cookieForm = `<div class="form-field" style="margin-top:12px">
+      <label>${isQr ? '或导入 Cookie（需包含 qm_keyst / qqmusic_key）' : '粘贴官方网页 Cookie'}</label>
+      <textarea id="pl-cookie-input" rows="3" maxlength="8192" placeholder="${esc(ADAPTER_COOKIE_PLACEHOLDER[p.id] || 'name=value; ...')}" style="width:100%;box-sizing:border-box;font-family:monospace;font-size:12px"></textarea>
+      <div class="qr-status" id="pl-cookie-error" style="min-height:18px"></div>
+      <button class="btn btn-primary btn-sm" id="pl-cookie-save" type="button">保存并登录</button>
+    </div>`;
+  const hint = ADAPTER_LOGIN_HINTS[p.id] || '';
+  const html = isQr
+    ? `<div class="qr-box"><img id="qr-img" alt="QQ 登录二维码"><div class="qr-status" id="qr-status">正在获取二维码…</div><div class="qr-tip">使用手机 QQ 扫一扫登录<br>登录凭证只保存在本机，不会上传到任何服务器</div></div>
+       <p class="hint" style="margin:10px 0 0;line-height:1.8">${esc(hint)}</p>${cookieForm}`
+    : `<p class="update-lead" style="line-height:1.8">${esc(hint)}</p>
+       ${p.notice ? `<p class="hint" style="margin:0 0 8px;line-height:1.8">${esc(p.notice)}</p>` : ''}${cookieForm}`;
+  openModalHtml({
+    title: isQr ? `${p.name} · QQ 扫码登录` : `${p.name} · 导入 Cookie 登录`,
+    html,
+    footer: false,
+    onCancel: () => { session.stopped = true; clearTimeout(session.timer); },
+  });
+  bindAdapterCookieSave(p);
+  if (isQr) await loadAdapterQr(session, p);
+}
+
+async function loadAdapterQr(session, p) {
+  if (session.stopped) return;
+  try {
+    const { key, image } = await call('platform:loginQr', { platform: p.id });
+    if (session.stopped) return;
+    session.key = key;
+    const img = $('#qr-img');
+    if (img) img.src = image;
+    const st = $('#qr-status');
+    if (st) { st.textContent = '请使用手机 QQ 扫码登录'; st.className = 'qr-status'; }
+    clearTimeout(session.timer);
+    session.timer = setTimeout(() => pollAdapterQr(session, p), 2000);
+  } catch (e) {
+    const st = $('#qr-status');
+    if (st) st.textContent = '获取二维码失败：' + ((e && e.message) || '请稍后重试') + '（稍后自动重试，也可改用下方 Cookie 导入）';
+    session.timer = setTimeout(() => loadAdapterQr(session, p), 5000);
+  }
+}
+
+async function pollAdapterQr(session, p) {
+  if (session.stopped) return;
+  try {
+    const r = await call('platform:loginQrCheck', { platform: p.id, key: session.key });
+    if (session.stopped) return;
+    const st = $('#qr-status');
+    if (r.state === 'waiting') {
+      if (st) st.textContent = r.message || '请使用手机 QQ 扫码登录';
+      session.timer = setTimeout(() => pollAdapterQr(session, p), 2000);
+      return;
+    }
+    if (r.state === 'scanned') {
+      if (st) { st.textContent = r.message || '已扫码，请在手机上确认登录'; st.className = 'qr-status ok'; }
+      session.timer = setTimeout(() => pollAdapterQr(session, p), 1500);
+      return;
+    }
+    if (r.state === 'expired') {
+      if (st) st.textContent = '二维码已过期，正在刷新…';
+      await loadAdapterQr(session, p);
+      return;
+    }
+    if (r.state === 'confirmed') {
+      session.stopped = true;
+      clearTimeout(session.timer);
+      if (st) { st.textContent = '登录成功'; st.className = 'qr-status ok'; }
+      await loadPlatforms().catch(() => {});
+      setTimeout(() => {
+        closeModalSilent();
+        toast(`已登录「${p.name}」` + (r.profile && r.profile.nickname ? '：' + r.profile.nickname : ''), 'ok');
+        if (p.notice) toast(p.notice, '');
+      }, 600);
+      return;
+    }
+    if (st) st.textContent = r.message || '扫码登录失败，请刷新二维码重试';
+    session.timer = setTimeout(() => pollAdapterQr(session, p), 3000);
+  } catch (e) {
+    const st = $('#qr-status');
+    if (st) st.textContent = '查询扫码状态失败：' + ((e && e.message) || '请稍后重试') + '（稍后重试）';
+    session.timer = setTimeout(() => pollAdapterQr(session, p), 4000);
+  }
+}
+
+async function adapterLogout(p) {
+  if (!p) return;
+  try {
+    await call('platform:logout', { platform: p.id });
+    await loadPlatforms().catch(() => {});
+    toast(`已退出「${p.name}」登录`, 'ok');
+  } catch (e) {
+    toast((e && e.message) || '退出登录失败，请稍后重试', 'err');
+  }
 }
 function renderPlatforms() {
   const grid = $('#platform-grid');
@@ -2863,13 +3014,14 @@ function renderPlatforms() {
     const statusBadge = p.status === 'reserved'
       ? '<span class="pc-badge reserved">接口预留</span>'
       : partial
-        ? '<span class="pc-badge ready">已接入 · 匿名能力</span>'
+        ? `<span class="pc-badge ready">${p.loggedIn ? '已接入 · 已登录' : '已接入 · 匿名能力'}</span>`
         : `<span class="pc-badge ready">${p.loginMode === 'none' ? '免登录' : (p.loggedIn ? '已登录' : '未登录')}</span>`;
     let account = '未登录';
     if (p.id === 'local') account = p.profile ? p.profile.nickname : '本机曲库';
     else if (p.loggedIn && p.profile) account = p.profile.nickname || ('UID ' + (p.profile.uid || ''));
+    else if (p.loggedIn) account = '已登录';
     else if (p.status === 'reserved') account = '等待接入登录接口';
-    else if (partial) account = '匿名可用 · 暂不支持登录';
+    else if (partial) account = '匿名可用 · 未登录';
     const btn = [];
     if (!isActive) btn.push(`<button class="btn btn-sm ${p.status === 'ready' ? 'btn-primary' : ''}" data-platform-act="activate" data-platform="${esc(p.id)}" type="button">设为当前</button>`);
     else btn.push('<span class="muted small" style="align-self:center">当前平台</span>');
@@ -2881,6 +3033,8 @@ function renderPlatforms() {
     } else if (p.status === 'reserved') {
       btn.push(`<button class="btn btn-sm" data-platform-act="reserved" data-platform="${esc(p.id)}" type="button">查看预留接口</button>`);
     } else if (partial) {
+      if (p.loggedIn) btn.push(`<button class="btn btn-sm" data-platform-act="adapter-logout" data-platform="${esc(p.id)}" type="button">退出登录</button>`);
+      else btn.push(`<button class="btn btn-sm" data-platform-act="adapter-login" data-platform="${esc(p.id)}" type="button">${p.loginMode === 'qr' ? '扫码登录' : '导入 Cookie 登录'}</button>`);
       btn.push(`<button class="btn btn-sm" data-platform-act="adapter" data-platform="${esc(p.id)}" type="button">查看已接入能力</button>`);
     }
     return `<div class="platform-card ${isActive ? 'active' : ''} ${p.status === 'reserved' ? 'reserved' : ''}" data-platform-card="${esc(p.id)}">
@@ -3078,7 +3232,7 @@ async function searchOnlineSongs() {
     } else {
       const r = await call('platform:search', { platform: plat, keywords: kw, limit: 30 });
       state.libSearch.tracks = (r.tracks || []).map((t) => ({ ...t, platform: plat }));
-      if (plat === 'soda') toast('汽水音乐：匿名仅支持搜索、歌曲详情、歌词与免费曲目；会员曲目仅官方试听片段，完整播放需登录官方账号', '');
+      if (plat === 'soda') toast('汽水音乐：支持搜索、歌曲详情、歌词与免费曲目试听；会员曲目仅官方试听片段，完整使用需登录官方账号（可导入官方 Cookie，不绕过签名/付费限制）', '');
     }
   } catch (e) {
     state.libSearch.tracks = [];
@@ -3847,6 +4001,8 @@ function bindPlatformAndLibraryEvents() {
         if (act === 'activate') activatePlatform(id);
         else if (act === 'login') openLoginModal();
         else if (act === 'logout') neteaseLogout();
+        else if (act === 'adapter-login') { const p = findPlatform(id); if (p) openAdapterLoginModal(p); }
+        else if (act === 'adapter-logout') { const p = findPlatform(id); if (p) adapterLogout(p); }
         else if (act === 'reserved') { const p = findPlatform(id); if (p) showReservedPlatformModal(p); }
         else if (act === 'adapter') { const p = findPlatform(id); if (p) showAdapterPlatformModal(p); }
         return;

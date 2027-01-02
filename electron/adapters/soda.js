@@ -15,7 +15,10 @@
  * 实测不可用（保持降级）：
  * - 会员整曲：PC / App 整曲端点需要原生客户端签名头（x-helios / x-medusa）与登录态，匿名不可用；
  * - 歌单浏览：没有对应的界面与 IPC 通道，暂不开放；
- * - 登录：不接入抖音 OAuth / Cookie 导入，不保存任何凭据。
+ * - 登录：支持导入官方网页 Cookie（仅本机保存，Cookie 只发往 qishui.com / douyin.com 官方域名），
+ *   仅作为账号态与请求附带凭据；汽水 PC / App 整曲端点仍需原生签名，会员曲目仍只播放官方试听片段，
+ *   不绕过签名 / 付费 DRM。扫码登录（抖音 OAuth 车机授权）需要 ticket-guard P-256 签名与额外凭据存储，
+ *   桌面端暂不接入。
  */
 
 const { randomBytes, randomUUID } = require('node:crypto');
@@ -27,8 +30,11 @@ const CAPABILITIES = {
   songUrl: true,
   lyric: true,
   playlist: false,
-  login: false,
+  login: true,
 };
+
+/** 允许携带汽水登录 Cookie 的官方域名后缀（qishui.com / douyin.com 及其子域名） */
+const SODA_COOKIE_HOSTS = ['qishui.com', 'douyin.com'];
 
 const CAR_UA = 'LunaOpenSDK/1.0.10';
 const WEB_UA =
@@ -212,6 +218,14 @@ function createSodaAdapter(deps = {}) {
   const http = createHttp(deps);
   const deviceId = randomDeviceId();
   let tokenCache = { value: '', expiresAt: 0 };
+  const cookieOf = () => {
+    const c = typeof deps.getCookie === 'function' ? deps.getCookie() : (deps.cookie || '');
+    return String(c || '').trim();
+  };
+  const authOptions = (extra = {}) => {
+    const cookie = cookieOf();
+    return cookie ? { ...extra, cookie, cookieHosts: SODA_COOKIE_HOSTS } : extra;
+  };
 
   function carQuery() {
     return new URLSearchParams({
@@ -228,9 +242,9 @@ function createSodaAdapter(deps = {}) {
   async function fetchClientToken(force) {
     const now = Date.now();
     if (!force && tokenCache.value && now < tokenCache.expiresAt) return tokenCache.value;
-    const j = await http.getJson(TOKEN_URL + '?' + carQuery() + '&trigger_type=cold_start', {
+    const j = await http.getJson(TOKEN_URL + '?' + carQuery() + '&trigger_type=cold_start', authOptions({
       headers: { 'User-Agent': CAR_UA },
-    });
+    }));
     const token = (j && (j.client_token || (j.data && j.data.client_token))) || '';
     if (!token || Number(j.err_no) !== 0) {
       throw new AdapterError('汽水音乐匿名访问令牌获取失败（错误码 ' + String((j && j.err_no) || 'unknown') + '）', 502);
@@ -243,7 +257,7 @@ function createSodaAdapter(deps = {}) {
 
   async function carCall(path, body, { retried = false } = {}) {
     const token = await fetchClientToken(false);
-    const j = await http.getJson(CAR_API + path + '?' + carQuery(), {
+    const j = await http.getJson(CAR_API + path + '?' + carQuery(), authOptions({
       method: 'POST',
       headers: {
         'User-Agent': CAR_UA,
@@ -253,7 +267,7 @@ function createSodaAdapter(deps = {}) {
         Referer: 'https://open.douyin.com/',
       },
       body: JSON.stringify({ ...body, common_params: {} }),
-    });
+    }));
     const errNo = Number(j && j.err_no);
     if (TOKEN_INVALID_CODES.has(errNo) && !retried) {
       tokenCache = { value: '', expiresAt: 0 };
@@ -272,7 +286,7 @@ function createSodaAdapter(deps = {}) {
     if (!id) throw new AdapterError('歌曲 ID 不合法', 400);
     const j = await http.getJson(
       SEO_TRACK_URL + '?track_id=' + encodeURIComponent(id) + '&device_platform=web',
-      { headers: { 'User-Agent': WEB_UA, Accept: 'application/json' } },
+      authOptions({ headers: { 'User-Agent': WEB_UA, Accept: 'application/json' } }),
     );
     const code = Number(j && j.status_code);
     if (code && code !== 0) {
@@ -360,12 +374,13 @@ function createSodaAdapter(deps = {}) {
       url: pick.main_url,
       platform: 'soda',
       quality: 'standard',
-      qualityLabel: trial ? '汽水 · 官方试听片段' : '汽水 · 匿名可播 (AAC)',
+      qualityLabel: trial ? '汽水 · 官方试听片段' : (cookieOf() ? '汽水 · 已登录可播 (AAC)' : '汽水 · 匿名可播 (AAC)'),
       br,
       trial,
       expireAt: Number(player.expire_at) || 0,
+      loginUsed: Boolean(cookieOf()),
     };
-    if (trial) out.trialMessage = '该曲目为会员曲目，匿名仅提供官方试听片段（约 30 / 60 秒）；完整播放需在汽水音乐 App 内开通会员';
+    if (trial) out.trialMessage = '该曲目为会员曲目，仅提供官方试听片段（约 30 / 60 秒）；完整播放需在汽水音乐官方客户端开通会员（本应用不绕过签名与付费限制）';
     return out;
   }
 
@@ -376,7 +391,7 @@ function createSodaAdapter(deps = {}) {
   }
 
   async function playlist() {
-    throw new AdapterError('汽水音乐歌单浏览暂未接入（匿名仅开放搜索 / 详情 / 歌词 / 播放）', 501);
+    throw new AdapterError('汽水音乐歌单浏览暂未接入（当前仅开放搜索 / 详情 / 歌词 / 播放）', 501);
   }
 
   return {
@@ -394,6 +409,7 @@ function createSodaAdapter(deps = {}) {
 module.exports = {
   createSodaAdapter,
   CAPABILITIES,
+  COOKIE_HOSTS: SODA_COOKIE_HOSTS,
   coverUrlFrom,
   parseSodaLyric,
   estimateDurationMs,

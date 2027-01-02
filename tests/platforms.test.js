@@ -30,32 +30,50 @@ test('平台列表覆盖网易云 / 本地 / QQ 音乐 / 酷狗 / 酷我 / 汽�
   assert.equal(byId.local.status, 'ready');
   assert.equal(byId.local.loginMode, 'none');
 
-  // QQ / 酷狗 / 酷我 / 汽水：匿名部分或完整能力接入（汽水自 2027-01-02 起从预留推进为匿名可用）
+  // QQ / 酷狗 / 酷我 / 汽水：均已接入适配器，并支持登录（QQ 扫码 / 各平台导入官方 Cookie）
   const partial = ['qq', 'kugou', 'kuwo', 'soda'];
+  const loginModes = { qq: 'qr', kugou: 'cookie', kuwo: 'cookie', soda: 'cookie' };
   for (const id of partial) {
     assert.equal(byId[id].status, 'ready');
-    assert.equal(byId[id].loginMode, 'none');
+    assert.equal(byId[id].loginMode, loginModes[id]);
+    assert.equal(byId[id].capabilities.login, true);
     assert.equal(byId[id].adapter, true);
+    assert.ok(byId[id].loginLabel.length > 0);
+    assert.ok(Array.isArray(byId[id].loginMethods) && byId[id].loginMethods.length > 0);
     assert.ok(byId[id].color.startsWith('#'));
     assert.ok(byId[id].features.length > 0);
     assert.ok(byId[id].note.length > 0);
   }
+  assert.deepEqual(byId.qq.loginMethods, ['qr', 'cookie']);
+  assert.deepEqual(byId.kugou.loginMethods, ['cookie']);
   assert.equal(byId.soda.capabilities.search, true);
   assert.equal(byId.soda.capabilities.songUrl, true);
   assert.equal(byId.soda.capabilities.lyric, true);
-  assert.equal(byId.soda.capabilities.login, false);
+  assert.equal(byId.soda.capabilities.login, true);
   assert.equal(byId.soda.capabilities.playlist, false);
-  // 汽水音乐特殊性告知策略：完整使用需登录官方账号，当前应用暂不提供汽水登录
+  // 汽水音乐特殊性告知：完整使用需登录官方账号；当前支持导入官方 Cookie 保存账号态（仅本机），不支持扫码登录
   assert.match(byId.soda.note, /完整使用需登录官方账号/);
-  assert.match(byId.soda.note, /暂不提供汽水登录/);
+  assert.match(byId.soda.note, /导入汽水官方 Cookie/);
+  assert.match(byId.soda.note, /不绕过签名/);
   assert.match(byId.soda.notice, /因汽水音乐平台特殊性/);
-  assert.match(byId.soda.notice, /匿名仅支持搜索、歌曲详情、歌词与免费曲目播放/);
-  assert.ok(byId.soda.features.some((f) => f.includes('登录汽水官方账号')));
+  assert.match(byId.soda.notice, /不支持汽水扫码登录/);
+  assert.match(byId.soda.notice, /导入官方 Cookie 保存账号态/);
+  assert.match(byId.soda.notice, /会员曲目仅能播放官方试听片段/);
+  assert.ok(byId.soda.features.some((f) => f.includes('导入官方 Cookie')));
+  assert.ok(byId.qq.features.some((f) => f.includes('QQ 扫码登录')));
+  assert.ok(byId.kugou.features.some((f) => f.includes('Cookie')));
+  assert.ok(byId.kuwo.features.some((f) => f.includes('Cookie')));
+  assert.equal(byId.local.loginMode, 'none');
+  assert.equal(byId.local.capabilities.login, false);
 
-  // 元数据能力矩阵与适配器注册表一致
+  // 元数据能力矩阵与适配器注册表一致（含已登录扩展能力）
   for (const p of list) {
     assert.deepEqual(p.capabilities, adapterRegistry.platformCapabilities(p.id));
+    assert.deepEqual(p.capabilitiesLoggedIn || {}, adapterRegistry.LOGIN_CAPABILITIES[p.id] || {});
   }
+  assert.deepEqual(adapterRegistry.platformCapabilities('qq', { loggedIn: true }).songUrl, true);
+  assert.deepEqual(adapterRegistry.platformCapabilities('kugou', { loggedIn: true }).songUrl, true);
+  assert.equal(adapterRegistry.platformCapabilities('qq').songUrl, false);
 
   // 每个平台颜色互不相同
   assert.equal(new Set(list.map((p) => p.color)).size, list.length);

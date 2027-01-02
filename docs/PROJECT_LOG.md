@@ -5,10 +5,10 @@
 >
 > - 仓库路径：`D:\DSH-DB\netease-playlist-studio`
 > - 远端：`origin https://github.com/Alongti/netease-playlist-studio.git`
-> - 当前分支 / HEAD：`main` @ `729b14b`（v2.0.4 已发布；其后本地增量：`c8bc10e` 汽水音乐匿名适配器 → `b0f66a3` 汽水文档 → `729b14b` 汽水特殊性告知（用户指示）+ 本次文档提交，**未 push、未打 tag、未发布**，见 §11）。此前：`7b27199` = v2.0.4；`ec7f28f` docs（R-026/R-027/R-028/R-008）；`3af2dc0` R-027 → `82e8a3a` R-026 → `9269755` R-028；`d0420f0` = v2.0.3；tag `v2.0.1` = `1ddc7b9`；UI 增量 `e3b04fa`
-> - 当前版本：`package.json` = `2.0.4`（未升版本），`python/studio_core.py` `VERSION = "2.0.4"`，`renderer/index.html` 页脚 v2.0.4，README 徽章 / 下载名 2.0.4
-> - 最后核对：2027-01-02（UTC+8），Node 测试 **119/119** 通过（12 文件），Python 测试 14/14 通过
-> - 上次更新：2027-01-02（汽水音乐 soda 从 `reserved` 推进为匿名可用：搜索 / 详情 / 歌词 / 明文播放 + 单元测试 + 隐藏冒烟 + 文档，见 §11）
+> - 当前分支 / HEAD：`main` @ `bbd694b`（v2.0.5 已发布）+ 本地增量 `5052552` feat(platform) 第三方平台登录服务 → `83c1155` feat(renderer) 平台登录 UI → `2c27244` test(platform) 登录测试 → `c83526a` docs 登录说明 + 本次 PROJECT_LOG 文档提交，**未 push、未打 tag、未发布**，见 §11。此前：`bbd694b` = v2.0.5（含汽水匿名适配器与告知）；`7b27199` = v2.0.4；`ec7f28f` docs（R-026/R-027/R-028/R-008）；`3af2dc0` R-027 → `82e8a3a` R-026 → `9269755` R-028；`d0420f0` = v2.0.3；tag `v2.0.1` = `1ddc7b9`；UI 增量 `e3b04fa`
+> - 当前版本：`package.json` = `2.0.5`（未升版本），`python/studio_core.py` `VERSION = "2.0.5"`，`renderer/index.html` 页脚 v2.0.5，README 徽章 / 下载名 2.0.5
+> - 最后核对：2027-01-02（UTC+8），Node 测试 **128/128** 通过（13 文件），Python 测试 14/14 通过
+> - 上次更新：2027-01-02（全部第三方平台接入登录功能：QQ 扫码 + 四平台官方 Cookie 导入 + 适配器 Cookie 白名单 + UI 登录/退出弹窗 + 测试 128 项 + 隐藏冒烟 `smoke-270`，见 §11）
 
 ---
 
@@ -65,13 +65,13 @@
 |---|---|---|---|---|
 | `netease` | 网易云音乐 | `ready`（已接入） | 扫码登录 | 网易云红 |
 | `local` | 本地音乐 | `ready`（已接入） | 免登录 | 青绿 |
-| `qq` | QQ 音乐 | `ready` + `adapter: true`（匿名 搜索/详情/歌词；播放需登录） | 匿名（`none`，暂不支持登录） | QQ 绿 |
-| `kugou` | 酷狗音乐 | `ready` + `adapter: true`（匿名 搜索） | 匿名（`none`） | 酷狗蓝 |
-| `kuwo` | 酷我音乐 | `ready` + `adapter: true`（匿名 搜索/标准码流试听） | 匿名（`none`） | 酷我橙 |
-| `soda` | 汽水音乐 | `ready` + `adapter: true`（匿名 搜索/详情/歌词/明文播放；会员曲目仅官方 30/60 秒试听片段，CENC 加密流不解密） | 匿名（`none`） | 汽水紫 |
+| `qq` | QQ 音乐 | `ready` + `adapter: true`（匿名 搜索/详情/歌词；登录后可请求播放链接 `UrlGetVkey`） | QQ 扫码登录（`qr`，Cookie 导入兜底） | QQ 绿 |
+| `kugou` | 酷狗音乐 | `ready` + `adapter: true`（匿名 搜索；登录后尝试播放链接） | 导入官方网页 Cookie（`cookie`，需 `token + userid`） | 酷狗蓝 |
+| `kuwo` | 酷我音乐 | `ready` + `adapter: true`（匿名 搜索/标准码流试听；登录后尝试歌词 `getLrc`） | 导入官方网页 Cookie（`cookie`，需 `kw_token`） | 酷我橙 |
+| `soda` | 汽水音乐 | `ready` + `adapter: true`（搜索/详情/歌词/明文播放；会员曲目仅官方 30/60 秒试听片段，CENC 加密流不解密；登录仅保存账号态，不新增播放能力） | 导入官方网页 Cookie（`cookie`，仅账号态；不支持扫码登录） | 汽水紫 |
 
 - 主题：`跟随平台 / 统一配色 / 自定义主色与强调色`，持久化到 `studio-config.json` 的 `theme` 字段，渲染层用 `html[data-platform]` + CSS 变量驱动。
-- 第三方平台（R-028 起）：`electron/adapters/*` + `electron/platform-adapters.js`，**只发固定匿名请求（不带 Cookie / 不登录 / 不绕过付费）**；实际可用能力看 `platforms.js` 的 `capabilities`，探测记录见 `docs/NETWORK_PROBE.md`。汽水音乐自 2027-01-02 起已接入匿名适配器（车机公开协议匿名搜索 + Web `seo_track` 详情 / 歌词 / 明文 m4a），不再预留。
+- 第三方平台（R-028 起）：`electron/adapters/*` + `electron/platform-adapters.js` + `electron/platform-login.js`；未登录只发匿名请求，登录后 Cookie 仅保存在本机 store 且只经 `opts.cookie + opts.cookieHosts` 发往对应官方域名（QQ `y.qq.com`、酷狗 `kugou.com`、酷我 `kuwo.cn`、汽水 `qishui.com / douyin.com`），`opts.headers` 中 Cookie 一律丢弃，不绕过付费 / 签名 / DRM；实际可用能力看 `platforms.js` 的 `capabilities` / `capabilitiesLoggedIn`，探测与登录实测记录见 `docs/NETWORK_PROBE.md`。汽水音乐自 2027-01-02 起 `ready` / `adapter: true`（车机公开协议匿名搜索 + Web `seo_track` 详情 / 歌词 / 明文 m4a），完整使用仍需官方客户端 / 登录官方账号。
 - 自有账号体系（`electron/account.js`、`account:*` 通道）为预留接口，`register/login` 返回 501，当前不联网。
 
 ### 1.3 功能页面（共 10 个标签页，`renderer/index.html` 的 `[data-tab]`）
@@ -80,8 +80,8 @@
 |---|---|---|
 | `distill` | 风格蒸馏（默认落地页） | 长期风格长歌单：蒸馏进度 / 里程碑 / 历史 5 份 / 存为网易云歌单 |
 | `daily` | 每日推荐 · 听歌蒸馏 | 每天 20 首、内置 `<audio>` 计时、总结与跳过原因反馈 |
-| `library` | 音乐库 | 本地曲库（含全部加密格式）+ 在线搜索试听（当前平台为 QQ 音乐 / 酷狗 / 酷我 / 汽水音乐 时走对应平台匿名接口）+ 同步歌词 |
-| `platforms` | 平台与外观 | 6 平台切换 / 登录 / 配色方案 / 已接入匿名能力说明（`查看已接入能力`）/ 预留账号体系说明 |
+| `library` | 音乐库 | 本地曲库（含全部加密格式）+ 在线搜索试听（当前平台为 QQ 音乐 / 酷狗 / 酷我 / 汽水音乐 时走对应平台接口，已登录随官方域名携带登录 Cookie）+ 同步歌词 |
+| `platforms` | 平台与外观 | 6 平台切换 / 登录与退出登录（QQ 扫码、酷狗/酷我/汽水导入 Cookie）/ 配色方案 / 能力说明（`查看已接入能力`，登录后能力标 `登录✓`） |
 | `refactor` | 解析与重构 | 歌单解析、语种×年代等 5 种分组、Markdown/CSV/JSON 报告、一键新建歌单 |
 | `classify` | 曲风标签筛选 | 歌曲百科曲风/标签/语种/BPM/年份/能量/氛围筛选与导出 |
 | `picker` | 歌单筛选器 | 手动勾选、按歌手屏蔽、一键新建歌单 |
@@ -523,7 +523,7 @@ npx electron-builder --win nsis zip
 4. **XM**：`FileTypeMap` 仅 WAV / FLAC / MP3 / A4M。
 5. **TM**：仅 `.tm0/.tm2/.tm3/.tm6`，按固定 8 字节 `ftyp` 头替换得到 M4A。
 6. **真实版权样本未端到端验证**（R-008，2027-01-01 复核仍缺样本）：全部解码器正确性由自造加密夹具 + 单元测试 + 隐藏窗口冒烟（KWM 真实 WAV 流播）覆盖；2027-01-01 用只读扫描（`scripts/find-encrypted-samples.js` + PowerShell 全盘定向扫描）确认本机 `build/`、用户 Music / Downloads / Desktop / Documents、`D:\QQMusic`、`D:\Netease`、`D:\迅雷下载`、`D:\BaiduNetdiskDownload` 等目录只有自造夹具（`build/smoke-210-music`、`build/smoke-220-music`），**没有任何真实付费下载文件**，因此 R-008 仍保持待办。
-7. **第三方平台（R-028 起部分接入）**：QQ 音乐 = 匿名搜索 / 歌曲详情 / 歌词可用，播放链接需登录或会员（`u.y.qq.com/musicu.fcg` 匿名 `purl` 为空 → 401 中文降级）；酷狗 = 仅匿名搜索可用（`wwwapi.kugou.com/yy/getdata` 匿名 err_code 30020 / play_url 空 → 403；歌词正文下载端点匿名不可用 → 502）；酷我 = 匿名搜索 + 标准码流试听可用（`antiserver.kuwo.cn/anti.s`），歌词接口需 csrf / Cookie 受限 → 502；汽水音乐（2027-01-02 起）= 匿名搜索（车机 LunaOpenSDK 公开协议匿名 `client_token` → `open.douyin.com/api/luna/v1/platform/search/`）、歌曲详情 / 歌词（逐字 KRC 转标准 LRC）/ 播放链接（Web `beta-luna.douyin.com/luna/h5/seo_track` 下发的明文 m4a）可用；免费曲目整曲匿名可播，会员曲目仅官方 30 / 60 秒试听片段（适配器按 `video_meta` 推算时长自动标 `trial`），车机协议里的 CENC-AES-CTR 加密档位一律跳过不解密；Web PC `/luna/pc/search/track` 等端点需 App 级签名（`x-helios` / `x-medusa`）匿名不可用，会员整曲不接入；歌单浏览暂未接入（`playlist: false`），不登录（`login: false`）。适配器**不携带 Cookie、不做登录、不绕过付费 / DRM**；详情页对适配器平台只给降级占位，红心 / 评论等仅网易云可用。详见 `docs/NETWORK_PROBE.md`。
+7. **第三方平台（R-028 起已接入 + 2027-01-02 登录功能）**：QQ 音乐 = 匿名搜索 / 歌曲详情 / 歌词可用，播放链接匿名 401，登录后走 `music.vkey.GetVkey/UrlGetVkey`（`webGtk(musickey)`，无 `purl` 403 中文降级）；支持 QQ 扫码登录（Cookie 导入兜底）；酷狗 = 匿名搜索可用（`play/getdata` 匿名无 `play_url` → 403；歌词下载端点需签名 → 502），登录后携 Cookie 请求 `play/getdata`，`play_url` 存在即播放，否则 403 中文降级；支持导入官方网页 Cookie（需 `token + userid`）；酷我 = 匿名搜索 + 标准码流试听可用（`antiserver.kuwo.cn/anti.s`），匿名歌词 502，登录后尝试 `www.kuwo.cn/api/www/lyric/getLrc`（Cookie + `csrf` 头），失败 502 中文降级；支持导入官方网页 Cookie（需 `kw_token`）；汽水音乐（2027-01-02 起）= 匿名搜索（车机 LunaOpenSDK 公开协议匿名 `client_token` → `open.douyin.com/api/luna/v1/platform/search/`）、歌曲详情 / 歌词（逐字 KRC 转标准 LRC）/ 播放链接（Web `beta-luna.douyin.com/luna/h5/seo_track` 下发的明文 m4a）可用；免费曲目整曲可播，会员曲目仅官方 30 / 60 秒试听片段（适配器按 `video_meta` 推算时长自动标 `trial`），车机协议里的 CENC-AES-CTR 加密档位一律跳过不解密；Web PC `/luna/pc/search/track` 等端点需 App 级签名（`x-helios` / `x-medusa`），匿名与登录均不可用，会员整曲不接入；歌单浏览暂未接入（`playlist: false`）；支持导入官方网页 Cookie 保存账号态（`login: true`，`loginMode: 'cookie'`，不支持扫码登录；`capabilitiesLoggedIn: {}` 不新增播放能力）。第三方平台 Cookie 只存本机 `store.platforms.sessions[id]`（`method: 'qr' | 'cookie'`）、只随对应官方域名请求携带（`hostAllowedForCookie` 白名单），未登录不带 Cookie，不绕过付费 / 签名 / DRM；详情页对适配器平台只给降级占位，红心 / 评论等仅网易云可用。详见 `docs/NETWORK_PROBE.md`。
 8. **歌曲详情页（R-026）限制**：红心写操作（weapi `/radio/like`）只实现了链路、**未在真实登录态实测**（当前环境匿名无 Cookie），失败会 toast 并回滚；`/simi/song` 匿名返回空（需登录），界面显示「暂无相似推荐」；`shareCount` 无可用接口固定为 `null` 显示「—」；`/song/detail` 本身不含红心 / 评论数，分别取自 `/song/red/count` 与 `/comment/music` 的 `total`；本地曲目无红心 / 评论数据（不伪造）。
 9. **自有账号体系**：`account:status/register/login/logout/sync` 仅预留描述，`register/login` 返回 501，当前不联网。
 10. **自动更新**：仅安装版（`isPackaged`）启用；开发模式、打包冒烟模式、免安装 zip 不启用；依赖 Release 中的 `latest.yml` 与 `blockmap`；取消下载后**不能断点续传**（重新下载 = 新连接从头下载）。
@@ -535,13 +535,13 @@ npx electron-builder --win nsis zip
 - [ ] **（发布前必做）** 为 v2.0.x 重新执行本地或 CI 打包，替换 `dist/` 中仍为 1.5.0 的旧产物与 `latest.yml`；不要直接复用旧 `studio-core.exe`（`python/dist` 7.6 MB 与安装目录 9.27 MB 版本不一致，重新 `build:core`）。
 - [x] **文档同步**（R-011，2027-01-01 已由主代理修正）：`docs/ARCHITECTURE.md` §4.1 的旧称 `serveNcmTrack` 已更正为 `serveEncryptedTrack`（实际 v2.0.1 起即为通用解密协议处理器）。
 - [ ] **版本号遗留**：仓库保留旧 tag `v2.1.0`（指向 `ad8fd6c`，内容落后于 `v2.0.1`）；已按用户新规从 **v2.0.2** 起顺序递增（v2.0.2 → v2.0.3…），发布前核对 `git describe` 与 `package.json`，避免误用旧 tag。
-- [ ] **v2.0.3 之后增量未发版（须经用户明确同意）**：`d0420f0` 为已发布的 v2.0.3；`7b27199` 为已发布的 v2.0.4（含 `3af2dc0` R-027 / `82e8a3a` R-026 / `9269755` R-028 与文档 `ec7f28f`）；其后本地提交 `c8bc10e`（汽水音乐匿名适配器）+ 本次文档提交**未 push、未升版本号（仍 2.0.4）、未打 tag、未发布**。要上线须先升版本号（如 v2.0.5）再按 §7.4 打包发布。
+- [ ] **v2.0.5 之后增量未发版（须经用户明确同意）**：`bbd694b` 为已发布的 v2.0.5（含 `c8bc10e` 汽水匿名适配器、`b0f66a3` / `729b14b` 汽水告知与文档）；其后本轮登录功能本地提交 `5052552` → `83c1155` → `2c27244` → `c83526a` + 本次 PROJECT_LOG 文档提交**未 push、未升版本号（仍 2.0.5）、未打 tag、未发布**。要上线须经用户明确同意后按发布流程（升版本号 → 打包 → 发布）进行。
 - [ ] **真实样本端到端验证**（R-008，仍待真实样本）：2027-01-01 核查结果 —— 本机无任何真实付费下载的加密音频样本（详见 §9.1 第 6 条），因此保持待办。**复测步骤**（仅本机、样本不入库）：
   1. 把少量真实样本放到任意目录（如 `D:\samples`），先只读确认：`node scripts/find-encrypted-samples.js D:\samples`（只列文件名 / 扩展名 / 大小，不复制不上传）；
   2. 隐藏窗口冒烟：`STUDIO_SMOKE=1`、`STUDIO_USER_DATA=build\smoke-xxx-userdata`（隔离）、`STUDIO_UPDATE_MOCK=not-available`，用 `STUDIO_SMOKE_EVAL` 依次调用 `local:scan`（传样本目录，断言返回的 `encrypted / format / title / durationMs`）、`player:url`（断言 `qualityLabel` 形如 `KWM 解码 · FLAC`、`decoded: true`）、加载 `<audio>` 并设置 `currentTime` 验证 `loadedmetadata` / `seeked` 事件（可用 `build/smoke-220-eval.js` 的写法参考）；`errors` 必须为 0；
   3. 每族（ncm / qmc / kgm / kwm / xm / tm）各 1–2 个文件即可，结果记回本文件 §11，不提交样本文件。
 - [ ] **红心写操作登录态回归（R-026）**：weapi `/radio/like` 链路已实现并带失败回滚，但当前环境匿名无 Cookie 未实测；用户扫码登录后请在详情页点一次红心确认状态与数量刷新（如接口已变需按新版 NeteaseCloudMusicApi 调整）。
-- [ ] **第三方平台能力增强（R-028 后续）**：QQ 播放链接（需登录）、酷狗播放 / 歌词（需登录或签名）、酷我歌词（需 csrf / Cookie）当前均不做绕过；汽水音乐剩余受限项 = 会员整曲（需 App 原生签名 `x-helios` / `x-medusa` + 登录态，且 Web 端点对会员曲目只下发官方试听片段）、歌单浏览与登录（未接入，`playlist / login = false`）；若官方开放公开接口或用户提供合规方案再评估，评估过的「导入 Cookie / 抖音扫码」方案因需保存用户凭据与签名链路复杂，本次未落地。
+- [ ] **第三方平台能力增强 / 登录态回归（R-028 后续）**：2027-01-02 已为四平台接入登录（QQ 扫码 + Cookie 兜底；酷狗 / 酷我 / 汽水 Cookie 导入）并接入适配器。仍受限：QQ 扫码只实测到起始二维码与 66 等待、真实扫码到 confirmed 及登录后 `UrlGetVkey` 需用户实际扫码回归；酷狗 `play/getdata`、酷我 `getLrc` 带真实 Cookie 的可用性需真实账号验证；酷狗歌词下载签名、酷我匿名歌词、汽水 PC/App 整曲（`x-helios` / `x-medusa` 原生签名）、歌单浏览均不绕过；汽水登录仅保存账号态（`capabilitiesLoggedIn: {}`），完整使用仍需官方客户端 / 登录官方账号，界面已明确告知。若官方开放公开接口或用户提供合规方案再评估。
 - [ ] **QMC 增强（可选，视需求）**：双层 `EncV2` EKey 与 `STag` 尾部支持（STag 需联网取密钥，与当前「解码器不联网」安全承诺冲突，若要实现须先与用户确认并更新 `SECURITY.md` / `PRIVACY.md`）。
 - [ ] **依赖可复现性**：`package-lock.json` 被忽略、`electron-updater` 为 `^` 范围；如出现构建漂移可考虑锁定或重新纳入 lock 文件（需用户同意）。
 - [ ] **冒烟夹具与脚本收编**：`build/` 中 `make-smoke-220-fixtures.js`、`smoke-220-eval.js` 等目前未跟踪；若希望长期复用可移入 `scripts/` 或 `tests/` 并纳入版本管理（需用户同意）。
@@ -661,6 +661,34 @@ npx electron-builder --win nsis zip
 - **告知策略（用户 2027-01-02 指示）**：因汽水音乐平台特殊性，**完整使用需登录官方账号**，用户明确指示「直接告知」即可——不继续实现 Cookie 导入 / 扫码登录 / 绕过签名解锁会员整曲，保留已完成的匿名能力（搜索 / 详情 / 歌词 / 免费曲目播放与会员试听片段），在界面明确告知限制。提交 `729b14b` platform: 汽水音乐在界面明确告知需登录官方账号及匿名能力范围（用户指示）：`electron/platforms.js` soda 新增 `notice` 字段并更新 `note / features`（`status: 'ready'`、`adapter: true`、能力矩阵不变：`search/songDetail/songUrl/lyric = true`，`playlist/login = false`）；`renderer/app.js` 新增 `SODA_NOTICE_FALLBACK` / `sodaNoticeText()` / `updateLibSearchNotice()`，`activatePlatform` 切换时 toast `p.notice`，`showAdapterPlatformModal` 展示 `p.notice`，「音乐库」在线搜索卡片 `#lib-search-notice` 在在线搜索平台为汽水时显示告知，`searchOnlineSongs` 汽水搜索成功后 toast 告知，`loadPlayerSource` 试听片段 toast 回退到 `sodaNoticeText()`；`renderer/index.html` hero 文案加入「因汽水音乐平台特殊性，完整使用需登录官方账号（当前应用暂不提供汽水登录）…」并新增 `#lib-search-notice` 提示位；`tests/platforms.test.js` 断言 soda `note / notice / features` 告知文案，`tests/platform-adapters.test.js` 接线用例补充告知相关文本断言。文档：`CHANGELOG.md` [未发布]、`README.md`、`docs/NETWORK_PROBE.md` 补充告知策略。
 - **告知策略验证**：`node --check renderer/app.js`、`electron/platforms.js` 通过；`npm test` **119/119** 通过（用例数不变）；隐藏窗口冒烟（`STUDIO_SMOKE=1` + `STUDIO_USER_DATA=build\smoke-260-userdata` + `STUDIO_UPDATE_MOCK=not-available`，`build/smoke-260-eval.js`）：exit 0、`errors=0`、版本 2.0.4；汽水卡片含「已接入 · 匿名能力」与完整告知文案（`note` / `features` / `notice`）；点击「设为当前」后 `active=soda`、toast 依次为「已切换到「汽水音乐」」+ 告知全文；`#lib-search-notice` 取消隐藏并显示「汽水音乐：因汽水音乐平台特殊性…」；界面点击搜索返回 20 行结果（首行「晴天（杰伦） 汽水音乐 霖」）；报告 `build/smoke-260.json`、截图 `build/smoke-260.png`（均未跟踪、不提交）。
 - **发布状态**：**未 push、未打 tag、未触发 Release、未升版本号（仍 2.0.4）**。
+
+### 2027-01-02 · 全部第三方平台接入登录功能（QQ 扫码 / 酷狗·酷我·汽水 Cookie 导入；**未 push、未打 tag、未发布**）
+
+- **基线**：本地 HEAD `bbd694b`（v2.0.5 已发布；远端 main `0df1051` 同树），本轮不升版本号（仍 2.0.5）。
+- **提交**（均本地提交）：`5052552` feat(platform): 第三方平台接入登录服务（QQ 扫码 / Cookie 导入 / 官方域名 Cookie 白名单） → `83c1155` feat(renderer): 平台卡片登录/退出入口、扫码与 Cookie 导入弹窗及汽水告知文案 → `2c27244` test(platform): 新增第三方平台登录测试并同步能力矩阵/文案断言 → `c83526a` docs: 补充全部第三方平台登录功能说明与登录方式实测记录 → 本次 PROJECT_LOG 文档提交。**未 push、未打 tag、未触发 Release、版本号保持 2.0.5**；`docs/REQUIREMENTS_BACKLOG.md` 仍由零碎需求记录员维护，本次未改台账。
+- **用户指令**：「全部；接入登录的功能」——为全部可登录平台接入登录（本地音乐免登录、网易云扫码保持；QQ 音乐 / 酷狗 / 酷我 / 汽水音乐均要有可用登录入口与状态管理），凭据只存本机 store、脱敏、不进日志/文档/回复，Cookie 只发对应官方域名，不绕过付费 DRM。
+- **登录方式调研与实测**（2027-01-02，本机 Node 临时脚本，未记录任何 Cookie / Token / 账号数据；详见 `docs/NETWORK_PROBE.md`「2027-01-02 登录方式调研与实测」）：
+  - **QQ 音乐扫码（可用，采用）**：参考 `@yakult-green-tea/qq-music-api@3.4.0` 公开端点和参数，`xui.ptlogin2.qq.com/ssl/ptqrshow` 实测 200 PNG + `Set-Cookie: qrsig`；`ptqrlogin` 仅需 `u1/from_ui/aid/daid/pt_3rd_aid/ptqrtoken`（旧式多余参数报 `ptuiCB('7')`）；本机实测 `build/live-qq-qr.cjs` 调 `createPlatformLogin` 起始成功（`state:'waiting'`，`code:66`，中文「请使用手机 QQ 扫码登录」，二维码 data URL），随后 `check_sig → graph.qq.com/oauth2.0/login_jump → authorize → u.y.qq.com QQConnectLogin.LoginServer/QQLogin` 换 `musicid/musickey` 并转 Cookie `uin/qqmusic_uin/qm_keyst/qqmusic_key` 为协议实现 + mock 覆盖（无真实扫码确认到 confirmed）。
+  - **酷狗（扫码不可用 → Cookie 导入）**：`login-user.kugou.com/v2/qrcode`、`/v2/get_userinfo_qrcode`（含参考 `MakcRe/KuGouMusicApi` 的 Web MD5 signature）均返回 `error_code: 20010`，判定匿名扫码不开放，采用导入官方网页 Cookie（需 `token + userid`）。
+  - **酷我（扫码不可用 → Cookie 导入）**：`www.kuwo.cn/api/www/login/getQRCode` / `login/qrcode` / `login/getLoginQrCode` / `user/getUserInfo` 均 `{"success":false,"message":"The request is illegal!"}`，`passport.kuwo.cn/login/qrcode` 502，采用导入官方网页 Cookie（需 `kw_token`）。
+  - **汽水（抖音 OAuth 不落地 → Cookie 导入，仅账号态）**：`open.douyin.com/oauth/get_qrcode` 返回「缺少参数」；参考 `qishui-music-api@0.2.1` 的抖音车机 OAuth 需 `bd-ticket-guard` P-256 签名与额外凭据存储，桌面端不落地；采用导入官方网页 Cookie（`sessionid / sessionid_ss / sid_tt / sid_guard / uid_tt` 之一），仅保存账号态；PC/App 整曲仍需 `x-helios / x-medusa` 原生签名、会员曲目仅官方试听片段，不绕过。
+- **后端实现**：
+  - 新增 `electron/platform-login.js`（纯 Node）：`ADAPTER_LOGIN_IDS`、`LOGIN_METHODS`、`QQ_QR`、`sanitizeCookie`（去 `Cookie:` 前缀、拒绝换行/控制字符、≤8192 字符、字段名 `[A-Za-z0-9_.-]+`、值可打印 ASCII 不含 `;`、≤80 项）、`normalizeCookie`、`parseCookieMap`、`maskId`（首 2 + `***` + 末 2；≤4 位为 `***`）、`importCookie`（四平台凭据校验与脱敏 `profile`）、`hash33`、`parsePtuiCb`、`createQqQrLogin`（pending map 仅主进程内存、5 分钟 TTL、状态 66/67/65/0、每一步校验官方域名/协议/路径）、`createPlatformLogin`、`registerPlatformLoginIpc`。
+  - IPC（`electron/preload.js` 白名单同步）：`platform:loginStatus` 返回 `{platform, loggedIn, method, profile}`（不含 Cookie）；`platform:loginQr` 仅 QQ；`platform:loginQrCheck` 异常统一转 `{state:'error',code:-1,message}`，confirmed 写 store `method:'qr'` 只返回 profile；`platform:loginCookie` 写 store `method:'cookie'`；`platform:logout` 清该平台会话。
+  - `electron/store.js`：`normalizePlatforms` 保留 `method`（`'qr'|'cookie'`）；`setPlatformSession` 支持 `method` 与 `null` 清除；各平台会话独立，不影响网易云。
+  - `electron/adapters/http.js`：新增 `hostAllowedForCookie(url, cookieHosts)`（后缀匹配，`evil-y.qq.com` 不放行）；仅 `opts.cookie + opts.cookieHosts` 命中官方域名且为单行可打印 ASCII 时设置 `Cookie` 头；`opts.headers` 中 Cookie/Set-Cookie 一律丢弃；导出 `hostAllowedForCookie`。
+  - `electron/adapters/qq.js`：`CAPABILITIES.login = true`、`COOKIE_HOSTS = ['y.qq.com']`；登录时 search/songDetail/lyric 附 Cookie；`songUrl` 匿名 401 中文提示，登录后 `music.vkey.GetVkey/UrlGetVkey`（`webGtk(musickey)`，standard→M500 mp3 / exhigh·higher·320·hq·high→M800 mp3 / lossless·flac·sq→F000 flac，`purl + sip` 拼接），登录失效 401、无 `purl` 403 中文降级。
+  - `electron/adapters/kugou.js`：`login=true`、`COOKIE_HOSTS=['kugou.com']`；search/songUrl 登录附 Cookie；`play_url` 存在即放行，无则匿名 403 / 登录后 403 中文降级；歌词保持 502 并提示需额外签名。
+  - `electron/adapters/kuwo.js`：`login=true`、`COOKIE_HOSTS=['kuwo.cn']`；search 用 `http://search.kuwo.cn/r.s`、songUrl 用 `http://antiserver.kuwo.cn`（登录 Cookie 只发 `antiserver.kuwo.cn`）；`lyric` 匿名 502 提示，登录后尝试 `https://www.kuwo.cn/api/www/lyric/getLrc?musicId=<rid>&httpsStatus=1`（Cookie + `csrf` 头，取 `kw_token`），失败统一 502 中文降级。
+  - `electron/adapters/soda.js`：`login=true`、`COOKIE_HOSTS=['qishui.com','douyin.com']`；登录时 token/get、车机搜索、`seo_track` 附 Cookie；`qualityLabel` 试听为「汽水 · 官方试听片段」、非试听按登录状态「已登录可播 / 匿名可播 (AAC)」；`trialMessage` 说明会员曲目仅官方试听片段、完整播放需官方客户端、不绕过签名与付费限制。
+  - `electron/platform-adapters.js`：新增 `LOGIN_CAPABILITIES = { qq:{songUrl:true}, kugou:{songUrl:true}, kuwo:{}, soda:{} }`；`platformCapabilities(id, {loggedIn})` 合并；`createPlatformAdapters(deps)` 支持 `getCookie` / `cookies` / `cookie` 注入；`platform:adapterInfo` 返回 `capabilitiesLoggedIn`。
+  - `electron/platforms.js`：QQ `loginMode:'qr'`、`loginLabel:'QQ 扫码登录'`、`loginMethods:['qr','cookie']`；酷狗 / 酷我 / 汽水 `loginMode:'cookie'`、`loginLabel:'导入 Cookie'`、`loginMethods:['cookie']`；四平台 `capabilities.login = true`、`capabilitiesLoggedIn` 与 `LOGIN_CAPABILITIES` 一致；汽水 `notice / note / features` 更新为「因汽水音乐平台特殊性，完整使用需登录汽水官方账号；当前不支持汽水扫码登录，可导入官方 Cookie 保存账号态（仅本机）；匿名与登录后均仅支持搜索、歌曲详情、歌词与免费曲目播放，会员曲目仅能播放官方试听片段」；`listPlatforms()` 深拷贝包含 `capabilitiesLoggedIn / loginMethods`。
+  - `electron/ipc.js`：`buildPlatformPayload` 返回脱敏 `profile`、`loginMethod`、`capabilitiesLoggedIn`、`loginMethods`（不下发 Cookie）；`registerPlatformAdapterIpc` 注入 `getCookie`；`registerPlatformLoginIpc(handle, { store })` 注册登录 IPC。
+- **渲染层（`renderer/app.js` / `renderer/index.html`）**：平台卡片未登录显示「已接入 · 匿名能力」「匿名可用 · 未登录」，已登录显示「已接入 · 已登录」+ 脱敏账号 + 「退出登录」；QQ 卡片「扫码登录」（弹窗显示二维码 data URL、1.5~2s 轮询 waiting/scanned/expired/confirmed/error，过期可刷新，并附 Cookie 导入兜底），酷狗 / 酷我 / 汽水「导入 Cookie 登录」（弹窗输入框 + 弹窗内中文错误提示，如「Cookie 格式不正确：每一项应为 name=value」）；能力弹窗标题标注登录/匿名状态、登录扩展能力标 `登录✓`；平台页 hero 文案更新（本地免登录、网易云扫码、QQ 扫码或 Cookie、酷狗/酷我/汽水 Cookie 导入及汽水特别说明）；汽水提示位与搜索/试听 toast 更新为登录与限制说明。
+- **测试**：新 `tests/platform-login.test.js` 9 项；`tests/platforms.test.js`、`tests/platform-adapters.test.js` 同步登录模式、能力矩阵、UI 接线与文案断言；`npm test` **128/128** 通过（13 文件：util 6 / sequence 5 / recommend 20 / updater 16 / platforms / platform-adapters / platform-login 9 / ncm 6 / qmc 8 / other-decoders 6 / decoders 8 / player-detail 7 / find-samples 3）；Python `unittest` **14/14** 通过；修改文件 `node --check` 全部通过。
+- **隐藏窗口冒烟**（`STUDIO_SMOKE=1` + `STUDIO_USER_DATA=build\smoke-270-userdata` + `STUDIO_UPDATE_MOCK=not-available` + `STUDIO_SMOKE_EVAL` 读 `build/smoke-270-eval.js`，`Start-Process .\node_modules\electron\dist\electron.exe -ArgumentList '.' -NoNewWindow` + `WaitForExit`，未弹窗）：退出码 0、`errors=0`、版本 2.0.5；卡片按钮：网易云「扫码登录」，本地音乐无登录/退出按钮，QQ 有「扫码登录」，酷狗/酷我/汽水有「导入 Cookie 登录」，四张第三方卡片均显示「已接入 · 匿名能力」「匿名可用 · 未登录」，汽水卡片含需登录官方账号与限制告知；点击 QQ 登录后弹窗标题「QQ 音乐 · QQ 扫码登录」，展示真实接口返回的二维码（`data:image/png;base64,…`）、状态「请使用手机 QQ 扫码登录」、含 Cookie 兜底表单；酷狗弹窗输入无效 Cookie 显示中文错误；输入模拟 Cookie（测试假数据，不写入真实配置）保存后卡片显示「已接入 · 已登录 酷狗用户 87***21」+「退出登录」，`platforms:list` / `platform:loginStatus` 返回 `loggedIn:true, method:'cookie', profile` 且界面与返回值不泄露原始 Cookie；点击「退出登录」后恢复匿名状态并 toast「已退出「酷狗音乐」登录」，其它平台登录状态不受影响。报告 `build/smoke-270.json`、截图 `build/smoke-270.png` 等均为未跟踪临时产物，不提交。
+- **仍受限 / 未做真实账号回归**：QQ 扫码仅实测到起始二维码与 `66` 等待（无真实扫码到 confirmed）；QQ 登录后 `UrlGetVkey`、酷狗带 Cookie `play/getdata`、酷我带 Cookie `getLrc` 仅按公开协议实现 + mock 单测，真实账号下的可用性取决于各平台账号权限与接口变化；酷狗歌词下载签名、酷我匿名歌词、汽水 PC/App 整曲签名（`x-helios` / `x-medusa`）与会员整曲 / CENC 均不绕过，返回中文降级或仅官方试听片段。用户需自行遵守各平台用户协议，Cookie 仅本机保存、可随时退出。
+- **发布状态**：**未 push、未打 tag、未触发 Release、未升版本号（仍 2.0.5）**。
 
 ---
 

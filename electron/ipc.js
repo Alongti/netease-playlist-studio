@@ -11,6 +11,7 @@ const recommend = require('./recommend');
 const { registerUpdaterIpc } = require('./updater');
 const platformsMeta = require('./platforms');
 const platformAdapters = require('./platform-adapters');
+const platformLogin = require('./platform-login');
 const lyrics = require('./lyrics');
 const localLibrary = require('./local-library');
 const decoders = require('./decoders');
@@ -102,7 +103,16 @@ function registerIpc({ store, getApiPort, getWindow, updater }) {
       }
       const session = store.getPlatformSession(p.id) || null;
       const loggedIn = p.id === 'netease' ? store.loggedIn : Boolean(session && session.cookie);
-      return { ...p, loggedIn, profile: loggedIn ? (session && session.profile) || null : null };
+      const profile = loggedIn ? (session && session.profile) || null : null;
+      // 注意：只下发脱敏后的 profile / 登录方式，绝不下发原始 Cookie
+      return {
+        ...p,
+        loggedIn,
+        profile,
+        loginMethod: loggedIn && session && session.method ? session.method : '',
+        capabilitiesLoggedIn: p.capabilitiesLoggedIn || {},
+        loginMethods: Array.isArray(p.loginMethods) ? p.loginMethods : [],
+      };
     });
     return { active, theme: store.theme, platforms: list };
   };
@@ -118,8 +128,15 @@ function registerIpc({ store, getApiPort, getWindow, updater }) {
   handle('theme:get', async () => store.theme);
   handle('theme:set', async (raw = {}) => store.setTheme(raw));
 
-  // 第三方平台适配器（QQ 音乐 / 酷狗 / 酷我 / 汽水；只做匿名公开请求，能力矩阵见 platforms.js）
-  const adapterMap = platformAdapters.registerPlatformAdapterIpc(handle, {});
+  // 第三方平台适配器（QQ 音乐 / 酷狗 / 酷我 / 汽水）：请求时从本机 store 读取对应用户 Cookie（未登录为空，仅发往对应官方域名）
+  const adapterMap = platformAdapters.registerPlatformAdapterIpc(handle, {
+    getCookie: (platform) => {
+      const session = store.getPlatformSession(platform);
+      return (session && session.cookie) || '';
+    },
+  });
+  // 第三方平台登录（QQ 扫码 / 各平台导入 Cookie / 退出登录）；网易云继续走 auth:*
+  platformLogin.registerPlatformLoginIpc(handle, { store });
 
   handle('local:library', async () => store.local);
 

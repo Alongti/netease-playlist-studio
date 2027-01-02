@@ -18,7 +18,7 @@ import os
 import shutil
 import sys
 
-VERSION = "2.0.5"
+VERSION = "2.0.6"
 
 if hasattr(sys.stdout, "reconfigure"):
     try:

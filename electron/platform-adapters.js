@@ -26,8 +26,19 @@ const ADAPTER_DEFS = [
 
 const CAPABILITY_KEYS = ['search', 'songDetail', 'songUrl', 'lyric', 'playlist', 'login'];
 
+/**
+ * 已登录后可用的额外能力（匿名状态为 false、登录后按实测/协议可实现的能力）。
+ * 仅标注有明确实现的能力；会员 / 签名 / 付费限制不在此列（不绕过付费 DRM）。
+ */
+const LOGIN_CAPABILITIES = {
+  qq: { songUrl: true },
+  kugou: { songUrl: true },
+  kuwo: {},
+  soda: {},
+};
+
 /** 纯函数：返回某平台的能力矩阵（未知平台返回全 false；以 platforms.js 元数据为兜底） */
-function platformCapabilities(platformId) {
+function platformCapabilities(platformId, opts = {}) {
   const id = String(platformId || '');
   const meta = platformsMeta.getPlatform(id);
   const def = ADAPTER_DEFS.find((d) => d.id === id);
@@ -35,6 +46,10 @@ function platformCapabilities(platformId) {
   for (const key of CAPABILITY_KEYS) {
     const fromAdapter = def ? Boolean(def.capabilities[key]) : Boolean(meta && meta.capabilities && meta.capabilities[key]);
     out[key] = fromAdapter;
+  }
+  if (opts && opts.loggedIn) {
+    const extra = LOGIN_CAPABILITIES[id];
+    if (extra) for (const key of CAPABILITY_KEYS) if (extra[key] === true) out[key] = true;
   }
   return out;
 }
@@ -44,11 +59,24 @@ function platformCapabilities(platformId) {
  * @param {object} deps
  * @param {Function} [deps.fetch] 可注入 fetch（测试用）
  * @param {object} [deps.env] 预留环境变量覆盖（端点等）
+ * @param {Function} [deps.getCookie] 登录态读取函数 (platformId) => cookie；未登录返回空串
+ * @param {object} [deps.cookies] 或直接传入各平台 Cookie 映射（测试用）
+ * @param {string} [deps.cookie] 或直接传入 Cookie（单平台测试用）
  */
 function createPlatformAdapters(deps = {}) {
   const adapters = {};
+  const getCookie = typeof deps.getCookie === 'function' ? deps.getCookie : null;
+  const cookies = deps.cookies && typeof deps.cookies === 'object' ? deps.cookies : null;
   for (const def of ADAPTER_DEFS) {
-    adapters[def.id] = def.factory(deps);
+    const childDeps = {
+      ...deps,
+      getCookie: () => {
+        if (getCookie) return getCookie(def.id) || '';
+        if (cookies) return cookies[def.id] || '';
+        return deps.cookie || '';
+      },
+    };
+    adapters[def.id] = def.factory(childDeps);
   }
   return adapters;
 }
@@ -69,7 +97,12 @@ function registerPlatformAdapterIpc(handle, deps = {}) {
   };
 
   handle('platform:adapterInfo', async () =>
-    Object.values(adapters).map((a) => ({ id: a.id, name: a.name, capabilities: { ...a.capabilities } })),
+    Object.values(adapters).map((a) => ({
+      id: a.id,
+      name: a.name,
+      capabilities: { ...a.capabilities },
+      capabilitiesLoggedIn: platformCapabilities(a.id, { loggedIn: true }),
+    })),
   );
   handle('platform:search', async ({ platform, keywords, limit, offset } = {}) =>
     getAdapter(platform).search(keywords, { limit, offset }),
@@ -85,6 +118,7 @@ module.exports = {
   AdapterError,
   ADAPTER_DEFS,
   CAPABILITY_KEYS,
+  LOGIN_CAPABILITIES,
   createPlatformAdapters,
   platformCapabilities,
   registerPlatformAdapterIpc,

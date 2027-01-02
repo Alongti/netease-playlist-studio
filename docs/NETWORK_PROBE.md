@@ -1,19 +1,19 @@
-# 第三方平台匿名接口探测记录（R-028）
+# 第三方平台接口探测记录（R-028：匿名能力 + 登录调研）
 
-- 探测日期：2027-01-01（UTC+8，阳江）；**汽水音乐补充探测：2027-01-02**
+- 探测日期：2027-01-01（UTC+8，阳江）；**汽水音乐补充探测：2027-01-02**；**全部第三方平台登录方式调研与实测：2027-01-02**
 - 探测方式：Node 22 原生 `fetch` / 命令行临时脚本（脚本与原始结果保存在 `build/` 临时目录，不提交、不含任何凭据）
-- 请求约束：仅匿名公开请求，不携带任何用户 Cookie / Token；超时 9s；桌面端 UA；不绕过付费 / DRM
-- 汽水音乐告知策略（2027-01-02，用户指示）：因汽水音乐平台特殊性，完整使用需登录官方账号；当前应用**不提供汽水登录**（不接入 Cookie 导入 / 扫码登录，也不通过原生签名解锁会员整曲），界面明确告知匿名仅支持搜索、歌曲详情、歌词与免费曲目播放，会员曲目仅能播放官方试听片段（`electron/platforms.js` 的 soda `notice / note / features`、平台卡片、能力弹窗、切换 toast、平台页 hero、音乐库在线搜索提示位 `#lib-search-notice`、汽水搜索与试听片段 toast）
-- 记录口径：HTTP 状态、响应是否可解析（JSON / JSONP / 文本）、是否可用、是否需要 Cookie / 签名 / Referer、返回关键字段名；不记录用户数据与任何凭据值
+- 请求约束：匿名端点仅发送公开匿名请求、不携带任何用户 Cookie / Token；登录调研使用本机公开登录端点实测（未使用真实账号、未记录 Cookie / Token / 二维码内容）；超时 9s；桌面端 UA；不绕过付费 / DRM
+- 登录策略（2027-01-02，用户指示「全部；接入登录的功能」）：为全部可登录平台接入登录功能——本地音乐免登录、网易云音乐保持扫码登录；QQ 音乐支持 QQ 扫码登录（`loginMode: 'qr'`，并可用导入 Cookie 兜底）；酷狗 / 酷我 / 汽水音乐经实测无可用匿名扫码端点，采用「导入官方网页 Cookie」登录（`loginMode: 'cookie'`）；第三方平台登录 Cookie 只保存在本机 `store.platforms.sessions[id]`、只随对应平台官方域名请求携带、返回值与界面仅显示脱敏账号；汽水音乐完整使用仍需官方客户端 / 登录官方账号，会员整曲与 PC 端签名接口（`x-helios` / `x-medusa`）不绕过，详见下文「2027-01-02 登录方式调研与实测」
+- 记录口径：HTTP 状态、响应是否可解析（JSON / JSONP / 文本）、是否可用、是否需要 Cookie / 签名 / Referer、返回关键字段名；**不记录用户数据、Cookie、Token 或任何凭据值**
 
 ## 结论速览
 
-| 平台 | 搜索 | 歌曲详情 | 播放链接 | 歌词 | 歌单 | 结论 |
-| --- | --- | --- | --- | --- | --- | --- |
-| QQ 音乐 | ✅ | ✅ | ❌ 需登录/会员 | ✅ | ❌ | 匿名搜索 / 详情 / 歌词可用；播放链接不可用 |
-| 酷狗音乐 | ✅ | ❌ | ❌ 需登录/会员 | ❌ 内容下载受限 | ❌ | 仅匿名搜索可用 |
-| 酷我音乐 | ✅ | ❌ | ✅ 标准码流 | ❌ 接口受限 | ❌ | 匿名搜索 + 试听；歌词不可用 |
-| 汽水音乐 | ✅ | ✅ | ✅ 免费曲目整曲 / 会员仅官方试听片段 | ✅ | ❌ | 匿名搜索 / 详情 / 歌词 / 明文 m4a 可播；CENC 加密流与会员整曲不绕过 |
+| 平台 | 搜索 | 歌曲详情 | 播放链接 | 歌词 | 歌单 | 登录方式 | 结论 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| QQ 音乐 | ✅ | ✅ | 匿名 ❌ / 登录后接口可用（视账号与曲目权限） | ✅ | ❌ | QQ 扫码（Cookie 兜底） | 匿名搜索 / 详情 / 歌词可用；登录后可请求播放链接 |
+| 酷狗音乐 | ✅ | ❌ | 匿名 ❌ / 登录后视账号权限 | ❌ 内容下载受限 | ❌ | 导入官方网页 Cookie | 匿名仅搜索；登录后尝试播放链接 |
+| 酷我音乐 | ✅ | ❌ | ✅ 标准码流（匿名可播） | 匿名 ❌ / 登录后尝试 `getLrc` | ❌ | 导入官方网页 Cookie | 匿名搜索 + 试听；登录后尝试歌词接口 |
+| 汽水音乐 | ✅ | ✅ | 匿名 / 登录均可：免费曲目整曲 / 会员仅官方试听片段 | ✅ | ❌ | 导入官方网页 Cookie（仅保存账号态） | 搜索 / 详情 / 歌词 / 明文 m4a 可播；CENC 加密流与会员整曲不绕过，完整使用需官方客户端 |
 
 能力矩阵以 `electron/platform-adapters.js` 与 `electron/platforms.js` 为准。
 
@@ -104,16 +104,65 @@
 | `GET https://music.douyin.com/`、`GET https://www.douyin.com/aweme/v1/web/music/list/` | 200 HTML / 403 | 2027-01-01 首次探测结论：页面壳 / `Blocked by ArgusSecurityPlugin`（需 `X-Bogus` / `a_bogus` / `msToken` 与登录态） |
 
 **结论**：
-- 匿名可用：搜索、歌曲详情、歌词（逐字 KRC 转换为标准 LRC）、免费曲目整曲明文 m4a 播放、会员曲目官方 30 / 60 秒试听片段。`electron/platforms.js` 中汽水从 `reserved` 推进为 `ready`（`loginMode: 'none'`、`adapter: true`），能力矩阵 `search / songDetail / songUrl / lyric = true`，`playlist / login = false`。
+- 匿名可用：搜索、歌曲详情、歌词（逐字 KRC 转换为标准 LRC）、免费曲目整曲明文 m4a 播放、会员曲目官方 30 / 60 秒试听片段。`electron/platforms.js` 中汽水从 `reserved` 推进为 `ready`（`loginMode: 'cookie'`、`adapter: true`），能力矩阵 `search / songDetail / songUrl / lyric / login = true`，`playlist = false`；`capabilitiesLoggedIn` 为空对象（登录不新增匿名范围之外的播放能力）。
 - 适配器实现：`electron/adapters/soda.js`。匿名 `client_token` 只在内存缓存，遇到失效错误码（`28001003 / 28001007 / 28001008 / 10007`）丢弃旧令牌、重新领取并最多重试一次；任何 `encrypt_info` 非空的档位一律跳过，若没有明文档位则返回 403 中文降级错误；会员曲目通过 `video_meta` 推算的音频时长短于曲目时长 85% 时标记 `trial: true` 并附 `trialMessage`，界面 toast 说明「仅官方试听片段」；`playlist()` 返回 501 降级。
-- 合规与隐私：不接收、不保存、不发送任何汽水 Cookie / 登录态，不接入抖音 OAuth / 扫码授权（因此不做「导入 Cookie / 扫码登录」方案，也不通过签名解锁会员整曲）；随机 `device_id` 每次进程启动重新生成，不落盘；`electron/adapters/http.js` 对调用方传入的 `Cookie / Set-Cookie` 头一律丢弃。
-- 界面告知（用户指示，2027-01-02）：因汽水音乐平台特殊性，完整使用需登录官方账号，当前应用暂不提供汽水登录；匿名仅支持搜索、歌曲详情、歌词与免费曲目播放，会员曲目仅能播放官方试听片段。该告知在 `electron/platforms.js` 的 soda `notice / note / features` 与渲染层平台卡片、能力弹窗、切换 toast、平台页 hero、音乐库在线搜索提示位、搜索结果与试听片段 toast 中展示。
+- 合规与隐私：不接收、不保存、不发送任何未授权 Cookie / 登录态，不接入抖音 OAuth 扫码（需要 ticket-guard P-256 签名与额外凭据存储），也不通过签名解锁会员整曲；随机 `device_id` 每次进程启动重新生成，不落盘；`electron/adapters/http.js` 对 `opts.headers` 中的 `Cookie / Set-Cookie` 头一律丢弃，登录 Cookie 只能经 `opts.cookie + opts.cookieHosts` 官方域名白名单（`qishui.com / douyin.com`）发送。
+- 登录与告知（2027-01-02 更新）：因汽水音乐平台特殊性，完整使用需登录汽水官方账号；当前不支持汽水扫码登录，可在平台卡片「导入 Cookie 登录」粘贴官方网页 Cookie（仅保存在本机 store，用于保存账号态并在搜索 / 详情 / 歌词 / 播放请求中附带凭据，可随时退出登录）；匿名与登录后均仅支持搜索、歌曲详情、歌词与免费曲目播放，会员曲目仅能播放官方试听片段（整曲需官方客户端，本应用不绕过签名与付费限制）。该告知在 `electron/platforms.js` 的 soda `notice / note / features` 与渲染层平台卡片、能力弹窗、切换 toast、平台页 hero、音乐库在线搜索提示位、搜索结果与试听片段 toast 中展示。
 
 ---
 
+## 2027-01-02 登录方式调研与实测
+
+> 以下记录只包含端点路径、HTTP 状态、响应码与字段名；**不包含任何 Cookie、Token、二维码内容或账号数据**。除 QQ 扫码起始链路用本机 Node 对官方端点做过真实探测外，其余登录链路仅在 `tests/platform-login.test.js` 中用 mock 验证。参考的开源实现（`@yakult-green-tea/qq-music-api@3.4.0`、`MakcRe/KuGouMusicApi`、`qishui-music-api@0.2.1`）仅用于确认公开端点与参数格式，未复制其代码。
+
+### QQ 音乐（qr 扫码，可用；并支持 Cookie 导入兜底）
+
+| 步骤 | 方法与 URL | 实测 / 结论 | 关键参数与返回 |
+| --- | --- | --- | --- |
+| 1. 获取二维码 | `GET https://xui.ptlogin2.qq.com/ssl/ptqrshow` | 200，`image/png`，响应头 `Set-Cookie: qrsig=…`（Domain=`ptlogin2.qq.com`） | `appid=716027609&e=2&l=M&s=3&d=72&v=4&t=<rand>&daid=383&pt_3rd_aid=100497308&u1=https%3A%2F%2Fgraph.qq.com%2Foauth2.0%2Flogin_jump`；本机实测模块 `start()` 成功返回 `data:image/png;base64,…` 二维码、`expiresIn=300`，`qrsig` 仅存主进程内存 |
+| 2. 轮询扫码状态 | `GET https://xui.ptlogin2.qq.com/ssl/ptqrlogin`（携带 `qrsig` Cookie） | 200，`ptuiCB('66', …)` 等待扫码；实测返回 `code=66`、中文提示「请使用手机 QQ 扫码登录」；旧式多余参数（`action` / `msid` / `uuid` 等）返回 `ptuiCB('7', …, '提交参数错误')` | 仅需 `u1`、`from_ui=1`、`aid=716027609`、`daid=383`、`pt_3rd_aid=100497308`、`ptqrtoken=hash33(qrsig, 0)`；状态码：`66` 未扫 / `67` 已扫待确认 / `65` 二维码过期 / `0` 成功并返回 `check_sig` 地址 |
+| 3. check_sig → login_jump | `GET https://ssl.ptlogin2.graph.qq.com/check_sig?...`（302 至 `https://graph.qq.com/oauth2.0/login_jump`） | 协议确认（无真实扫码，mock 覆盖）；严格校验只允许官方域名与路径，`p_uin / p_skey / pt_oauth_token` 等 Cookie 只在主进程内存流转 | `check_sig` 的 302 会下发 `Domain=graph.qq.com` 的 Cookie |
+| 4. 换取授权 code | `POST https://graph.qq.com/oauth2.0/authorize`（表单） | 302 到 `https://y.qq.com/portal/wx_redirect.html?code=<32位hex>&state=…` | `response_type=code`、`client_id=100497308`、`redirect_uri=https://y.qq.com/portal/wx_redirect.html`、`scope=get_user_info,get_app_friends`、`state=<16字节hex>`、`g_tk=hash33(p_skey, 5381)`、`switch=''`、`from_ptlogin=1`、`src=1`、`update_auth=1`、`openapi=1010_1030`、`auth_time`、`ui=uuid` |
+| 5. 换取 QQ 音乐登录凭据 | `POST https://u.y.qq.com/cgi-bin/musicu.fcg`（JSON） | 200，响应 `req.data{musicid, musickey, loginType: 2}`；转换为 Cookie `uin / qqmusic_uin / qm_keyst / qqmusic_key` 保存到本机 store（不返回渲染层） | `{comm:{g_tk:5381,platform:'yqq',ct:24,cv:0}, req:{module:'QQConnectLogin.LoginServer', method:'QQLogin', param:{code}}}` |
+| 6. 登录后播放链接 | `POST https://u.y.qq.com/cgi-bin/musicu.fcg`（`music.vkey.GetVkey/UrlGetVkey`，携带登录 Cookie，仅发往 `y.qq.com`） | 协议实现（mock 测试覆盖，无真实账号回归）；响应 `req_0.data.midurlinfo[0].purl` + `sip[]` | comm `{ct:24, cv:4747474, platform:'yqq.json', format:'json', uin, g_tk:webGtk(musickey), g_tk_new_20200303}`；param `{filename:['M500<mid>.mp3'|'M800<mid>.mp3'|'F000<mid>.flac'], guid:'1429839143', songmid:[mid], songtype:[0], uin, loginflag:1, platform:'20'}`；无 `purl`（VIP / 无版权）→ 403 中文降级；`code/global code ≠ 0`（登录失效）→ 401 中文提示 |
+
+- 结论：QQ 扫码链路从获取二维码到轮询（66 等待）**本机实测可用**；扫码确认后的换票 / 登录后播放为按公开协议实现并 mock 覆盖，需要用户用手机 QQ 实际扫码才能完成端到端确认。
+- 登录态请求：搜索 / 详情 / 歌词 / 播放链接在已登录时附带本机 Cookie，仅发往 `y.qq.com` 官方域名；未登录时不带 Cookie，播放链接返回 401 中文提示「QQ 音乐播放链接需要登录，请先在平台卡片登录 QQ 音乐（支持 QQ 扫码登录或导入 Cookie）」。
+
+### 酷狗音乐（扫码不可用 → 导入官方网页 Cookie）
+
+| 探测端点 | 结果 | 结论 |
+| --- | --- | --- |
+| `GET https://login-user.kugou.com/v2/qrcode?...&signature=<md5>`（Web 签名 salt `NVPh5oo715z5DIWAeQlhMDsWXXQV4hwt`，参数按 key 排序拼接后 MD5） | 200，`{"data":null,"status":0,"error_code":20010}` | 匿名扫码取 key 不可用 |
+| `GET https://login-user.kugou.com/v2/get_userinfo_qrcode?...&signature=<md5>` | 200，`{"data":null,"status":0,"error_code":20010}` | 扫码状态查询不可用 |
+| 参考开源实现（`MakcRe/KuGouMusicApi` `module/login_qr_key.js` / `login_qr_check.js` / `util/helper.js`）签名规则 | — | 签名格式已对齐仍返回 `error_code:20010`，判定该端点当前对匿名桌面请求不开放，**最终采用导入官方网页 Cookie（需含 `token` 与 `userid`）** |
+| 登录后请求 | 搜索 / 播放 `play/getdata` 在已登录时携带 Cookie，仅发往 `kugou.com` 官方域名；`play_url` 存在即播放，为空返回 403 中文降级（VIP / 版权受限 / Cookie 过期）；歌词下载接口需额外签名，登录 Cookie 不解锁，保持 502 中文提示 | 协议实现 + mock 覆盖，无真实账号回归 |
+
+### 酷我音乐（扫码不可用 → 导入官方网页 Cookie）
+
+| 探测端点 | 结果 | 结论 |
+| --- | --- | --- |
+| `GET https://www.kuwo.cn/api/www/login/getQRCode`、`/api/www/login/qrcode`、`/api/www/login/getLoginQrCode`、`/api/www/user/getUserInfo` | 200 JSON `{"success":false,"message":"The request is illegal!"}` | 匿名扫码 / 用户信息端点需 csrf 等校验，不可直接用 |
+| `GET https://passport.kuwo.cn/login/qrcode` | 502 | 不可用 |
+| 登录后请求 | 搜索（`http://search.kuwo.cn/r.s`）与试听链接（`http://antiserver.kuwo.cn/anti.s`）匿名可用；歌词在已登录时请求 `https://www.kuwo.cn/api/www/lyric/getLrc?musicId=<rid>&httpsStatus=1`（携带 Cookie 与 `csrf` 头，取 `kw_token`），失败统一 502 中文降级；Cookie 仅发往 `kuwo.cn` 官方域名 | **最终采用导入官方网页 Cookie（需含 `kw_token`）**；协议实现 + mock 覆盖，无真实账号回归 |
+
+### 汽水音乐（抖音 OAuth 扫码不落地 → 导入官方网页 Cookie，仅保存账号态）
+
+| 探测 / 调研项 | 结果 | 结论 |
+| --- | --- | --- |
+| `open.douyin.com/oauth/get_qrcode` 等抖音 OAuth 车机扫码端点 | 匿名探测返回「缺少参数」；开源参考 `qishui-music-api@0.2.1` 的 `auth.cjs` 依赖抖音车机 OAuth 二维码 + `bd-ticket-guard` P-256 请求签名与额外凭据存储 | 不适合在桌面端落地（需模拟车机客户端与原生签名组件），**不接入抖音 OAuth 扫码** |
+| 导入官方网页 Cookie | 需包含 `sessionid / sessionid_ss / sid_tt / sid_guard / uid_tt` 之一；仅保存账号态（脱敏昵称 `汽水用户 <uid_tt 脱敏>`）并在搜索 / 详情 / 歌词 / 播放请求中附带，Cookie 只发往 `qishui.com / douyin.com` 官方域名 | **采用导入官方网页 Cookie**，不支持汽水扫码登录 |
+| 登录后能力 | PC / App 整曲端点（`api.qishui.com/luna/pc/*`）仍需原生签名 `x-helios / x-medusa`；Web / 分享页对会员曲目仍只下发官方试听片段；车机协议含 CENC 加密档位一律跳过 | 登录不新增匿名范围之外的播放能力（`capabilitiesLoggedIn: {}`），不绕过签名 / 付费 DRM；界面明确告知完整使用需登录汽水官方账号、会员整曲需官方客户端 |
+
+### 通用约定（全部平台）
+
+- 登录状态只保存在本机 `studio-config.json` 的 `platforms.sessions[platformId]`（`{ cookie, profile, updatedAt, method }`），每平台独立、可单独退出，互不影响；网易云登录不受影响。
+- `platform:loginStatus` 只返回 `{ platform, loggedIn, method, profile }`；`platform:loginCookie` 只返回 `{ ok, platform, loggedIn, method, profile }`，都不含 Cookie 原文；脱敏规则为首 2 位 + `***` + 末 2 位（长度 ≤ 4 显示 `***`）。
+- 凭据不写入日志、错误信息、文档或 git 提交；用户需自行遵守各平台用户协议，本应用不提供绕过会员 / 签名 / DRM 的能力。
+
 ## 合规与实现备注
 
-- 所有请求只从主进程适配器发出；适配器不保存、不打印、不落盘任何 Cookie / 凭据。
+- 所有请求只从主进程适配器 / 登录服务发出；适配器不打印、不落盘任何 Cookie / 凭据（登录 Cookie 仅由用户主动登录后保存在本机 store，并且只通过 `opts.cookie + opts.cookieHosts` 官方域名白名单发送）。
 - 代码中不出现任何账号凭据；错误信息只包含端点类别与错误码。
 - 付费 / VIP / 无版权曲目：拿不到链接即返回明确降级提示，不尝试解密 DRM 或绕过版权限制。
 - 探测用的临时脚本与原始响应片段在探测完成后已从工作区移除；结论以本文档与 `electron/adapters/` 实现为准，不纳入交付与版本发布。

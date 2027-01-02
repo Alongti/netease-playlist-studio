@@ -4,8 +4,10 @@
  * 第三方平台适配器共享的 HTTP 工具（纯 Node，无 Electron 依赖）。
  *
  * 安全约定：
- * - 适配器不接收、不保存、不发送任何用户 Cookie / 登录凭据；即使调用方传入 Cookie 头也会被丢弃；
- * - 只发起匿名公开请求，日志只记录端点与错误码；
+ * - 未登录时不发送任何 Cookie；登录凭据只保存在本机 store，由适配器通过 `opts.cookie` 显式传入；
+ * - `opts.headers` 里的 Cookie / Set-Cookie 一律丢弃；`opts.cookie` 只有在请求 URL 的主机命中
+ *   `opts.cookieHosts`（对应平台官方域名的后缀白名单）时才会作为 Cookie 头发送，绝不发往第三方域名；
+ * - 日志只记录端点与错误码，不打印 Cookie；
  * - 不绕过付费 / DRM：VIP、付费曲目拿不到可用链接时由适配器给出中文降级错误。
  */
 
@@ -20,6 +22,24 @@ class AdapterError extends Error {
     this.name = 'AdapterError';
     this.code = code === undefined ? -1 : code;
   }
+}
+
+/** 请求主机是否命中允许携带 Cookie 的官方域名后缀白名单（含子域名） */
+function hostAllowedForCookie(url, cookieHosts) {
+  if (!Array.isArray(cookieHosts) || !cookieHosts.length) return false;
+  let host = '';
+  try {
+    host = new URL(String(url)).hostname.toLowerCase();
+  } catch {
+    return false;
+  }
+  if (!host) return false;
+  for (const raw of cookieHosts) {
+    const suffix = String(raw || '').trim().toLowerCase().replace(/^\./, '');
+    if (!suffix) continue;
+    if (host === suffix || host.endsWith('.' + suffix)) return true;
+  }
+  return false;
 }
 
 /** 解析 JSON / JSONP（callback(...)）；解析失败返回 undefined */
@@ -51,13 +71,19 @@ function createHttp(deps = {}) {
       Accept: 'application/json, text/plain, */*',
     };
     if (opts.referer) headers.Referer = opts.referer;
-    // 适配器可按需覆盖 UA / 附带匿名协议头；但 Cookie / Set-Cookie 一律丢弃（适配器全程匿名）。
+    // 适配器可按需覆盖 UA / 附带协议头；但 opts.headers 里的 Cookie / Set-Cookie 一律丢弃（只认 opts.cookie + 官方域名白名单）。
     if (opts.headers && typeof opts.headers === 'object') {
       for (const [key, value] of Object.entries(opts.headers)) {
         if (value === undefined || value === null) continue;
         if (FORBIDDEN_HEADER_RE.test(String(key).trim())) continue;
         headers[key] = String(value);
       }
+    }
+    // 仅当显式传入 opts.cookie 且目标主机在官方域名白名单内时才携带登录 Cookie（登录态由调用方从本机 store 读取）
+    if (typeof opts.cookie === 'string' && opts.cookie && hostAllowedForCookie(url, opts.cookieHosts)) {
+      const cookie = opts.cookie.trim();
+      // 防御头注入：只接受单行可打印 ASCII，不含换行 / 控制字符
+      if (cookie && /^[\x20-\x7E]+$/.test(cookie)) headers.Cookie = cookie;
     }
     let res;
     try {
@@ -92,4 +118,4 @@ function createHttp(deps = {}) {
   return { request, getJson, getText, AdapterError };
 }
 
-module.exports = { AdapterError, createHttp, DEFAULT_UA, parseJsonp };
+module.exports = { AdapterError, createHttp, DEFAULT_UA, parseJsonp, hostAllowedForCookie };

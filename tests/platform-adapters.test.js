@@ -218,7 +218,7 @@ function makeSodaFetch(route) {
 test('汽水适配器：匿名令牌 + 车机搜索，归一化歌名 / 歌手 / 专辑 / 封面 / 时长', async () => {
   const fetch = makeSodaFetch();
   const adapters = createPlatformAdapters({ fetch });
-  assert.deepEqual(adapters.soda.capabilities, { search: true, songDetail: true, songUrl: true, lyric: true, playlist: false, login: false });
+  assert.deepEqual(adapters.soda.capabilities, { search: true, songDetail: true, songUrl: true, lyric: true, playlist: false, login: true });
   const res = await adapters.soda.search('晴天 周杰伦', { limit: 30 });
   assert.equal(res.total, 1);
   assert.equal(res.hasMore, true);
@@ -377,10 +377,13 @@ test('适配器：网络错误 / 超时归一化为中文 AdapterError，请求�
 });
 
 test('能力矩阵：与 platforms.js 元数据一致，未知平台全 false', () => {
-  assert.deepEqual(platformCapabilities('qq'), { search: true, songDetail: true, songUrl: false, lyric: true, playlist: false, login: false });
-  assert.deepEqual(platformCapabilities('kugou'), { search: true, songDetail: false, songUrl: false, lyric: false, playlist: false, login: false });
-  assert.deepEqual(platformCapabilities('kuwo'), { search: true, songDetail: false, songUrl: true, lyric: false, playlist: false, login: false });
-  assert.deepEqual(platformCapabilities('soda'), { search: true, songDetail: true, songUrl: true, lyric: true, playlist: false, login: false });
+  assert.deepEqual(platformCapabilities('qq'), { search: true, songDetail: true, songUrl: false, lyric: true, playlist: false, login: true });
+  assert.deepEqual(platformCapabilities('kugou'), { search: true, songDetail: false, songUrl: false, lyric: false, playlist: false, login: true });
+  assert.deepEqual(platformCapabilities('kuwo'), { search: true, songDetail: false, songUrl: true, lyric: false, playlist: false, login: true });
+  assert.deepEqual(platformCapabilities('soda'), { search: true, songDetail: true, songUrl: true, lyric: true, playlist: false, login: true });
+  assert.deepEqual(platformCapabilities('qq', { loggedIn: true }), { search: true, songDetail: true, songUrl: true, lyric: true, playlist: false, login: true });
+  assert.deepEqual(platformCapabilities('kugou', { loggedIn: true }).songUrl, true);
+  assert.deepEqual(platformCapabilities('soda', { loggedIn: true }).songUrl, true);
   assert.equal(platformCapabilities('unknown').search, false);
   // 内置平台从元数据兜底
   assert.equal(platformCapabilities('netease').search, true);
@@ -456,13 +459,30 @@ test('汽水接入接线：渲染层在线搜索 / 歌词来源 / 平台文案�
   assert.match(app, /soda: '汽水音乐歌词'/);
   assert.match(app, /r\.trialMessage/);
   // 汽水音乐特殊性告知：切换 toast / 能力弹窗 / 音乐库在线搜索提示位 / 搜索 toast
-  assert.match(app, /SODA_NOTICE_FALLBACK = '因汽水音乐平台特殊性，完整使用需登录官方账号/);
+  assert.match(app, /SODA_NOTICE_FALLBACK = '因汽水音乐平台特殊性，完整使用需登录汽水官方账号/);
   assert.match(app, /function updateLibSearchNotice\(\)/);
   assert.match(app, /p && p\.notice\) toast\(p\.notice/);
-  assert.match(app, /if \(plat === 'soda'\) toast\('汽水音乐：匿名仅支持搜索/);
+  assert.match(app, /if \(plat === 'soda'\) toast\('汽水音乐：支持搜索/);
   assert.ok(html.includes('id="lib-search-notice"'));
-  assert.ok(html.includes('因汽水音乐平台特殊性，完整使用需登录官方账号（当前应用暂不提供汽水登录）'));
-  assert.ok(!html.includes('汽水音乐暂仅预留'));
-  assert.ok(html.includes('汽水音乐已接入匿名搜索'));
+  assert.ok(html.includes('因汽水音乐平台特殊性，完整使用需登录汽水官方账号'));
+  assert.ok(html.includes('不支持扫码登录、可导入官方 Cookie 保存账号态'));
+  assert.ok(html.includes('QQ 音乐支持 QQ 扫码或导入 Cookie 登录'));
+  assert.ok(!html.includes('暂不提供汽水登录'));
+  assert.ok(html.includes('本地音乐免登录；网易云音乐支持扫码登录'));
+  assert.ok(html.includes('酷狗、酷我、汽水音乐支持导入官方网页 Cookie 登录'));
   assert.match(ipc, /res\.qualityLabel \|\| \(res\.quality === 'standard'/);
+  // 第三方平台登录接线：preload 白名单 / ipc 注册 / 渲染层按钮与弹窗
+  const preload = read('electron/preload.js');
+  for (const ch of ['platform:loginStatus', 'platform:loginQr', 'platform:loginQrCheck', 'platform:loginCookie', 'platform:logout']) {
+    assert.ok(preload.includes(`'${ch}'`), `preload 缺少白名单通道 ${ch}`);
+  }
+  assert.match(ipc, /registerPlatformLoginIpc\(handle, \{ store \}\)/);
+  assert.match(app, /function openAdapterLoginModal\(/);
+  assert.match(app, /function adapterLogout\(/);
+  assert.match(app, /data-platform-act="adapter-login"/);
+  assert.match(app, /data-platform-act="adapter-logout"/);
+  assert.match(app, /call\('platform:loginCookie', \{ platform: p\.id, cookie: v \}\)/);
+  assert.match(app, /call\('platform:logout', \{ platform: p\.id \}\)/);
+  assert.match(app, /call\('platform:loginQr', \{ platform: p\.id \}\)/);
+  assert.match(app, /call\('platform:loginQrCheck', \{ platform: p\.id, key: session\.key \}\)/);
 });
